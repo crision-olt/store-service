@@ -60,7 +60,7 @@ async function transaction(work) {
 }
 
 async function lockTable(client, number, input) {
-  // Both additions and payments take the same lock, including the first order.
+  // Additions, payments and closure share this lock, including the first order.
   const table = await client.query('SELECT number FROM restaurant_tables WHERE number = $1 FOR UPDATE', [number]);
   if (!table.rows[0]) throw new AccessError(404, 'Table not found');
   const [session] = await loadSessions(client, 'active_table_number = $1', [number]);
@@ -129,6 +129,20 @@ class TableOrder {
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       `, [session.id, product.id, product.name, product.name_es, product.cents,
         input.quantity, staff.id, staff.email, authenticatedUserId]);
+      return (await loadSessions(client, 'id = $1', [session.id]))[0];
+    });
+  }
+
+  static close(number, input) {
+    return transaction(async (client) => {
+      const session = await lockTable(client, number, input);
+      if (!session) throw new AccessError(409, 'The table has no open order');
+      await loadStaff(client, input.staffId);
+      await client.query(`
+        UPDATE table_sessions SET version = version + 1,
+          closed_at = clock_timestamp(), active_table_number = NULL
+        WHERE id = $1
+      `, [session.id]);
       return (await loadSessions(client, 'id = $1', [session.id]))[0];
     });
   }

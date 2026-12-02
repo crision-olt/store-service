@@ -45,6 +45,9 @@ router.post('/tables/:number/items', route(async (req, res) => {
   }
   res.status(201).json(await TableOrder.add(Number(req.params.number), req.body, req.userId));
 }));
+router.post('/tables/:number/close', route(async (req, res) => {
+  res.json(await TableOrder.close(Number(req.params.number), req.body));
+}));
 router.post('/tables/:number/payments', route(async (req, res) => {
   const { mode, method, people, items } = req.body;
   if (!['full', 'equal', 'items'].includes(mode) || !['cash', 'card', 'other'].includes(method) ||

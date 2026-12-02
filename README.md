@@ -23,6 +23,7 @@ Centralized authentication microservice for SSO across multiple applications.
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/zones.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/zone-maps.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering.sql
+   psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-close.sql
    ```
 
 3. **Configure environment:**
@@ -139,6 +140,10 @@ Run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering.sql` after `sql/init.sql`,
 `sql/products.sql` and `sql/tables.sql` on both new and existing databases.
 The repeatable script only creates ordering tables and indexes; it does not
 modify existing catalog, user or table data.
+Then run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-close.sql`.
+This repeatable upgrade relaxes only the paid/closed timestamp constraint, so a
+table can close without pretending a payment was received. Apply it to existing
+installations before deploying the close endpoint; no stored invoices are rewritten.
 
 All `/ordering` endpoints require the existing authenticated session:
 
@@ -148,6 +153,7 @@ All `/ordering` endpoints require the existing authenticated session:
 | `GET /ordering/sessions` | Open tables, order additions, payments and balances |
 | `POST /ordering/tables/:number/items` | Add a product and snapshot its current name and price |
 | `POST /ordering/tables/:number/payments` | Record a payment; close automatically when the balance reaches zero |
+| `POST /ordering/tables/:number/close` | Close an order and save its invoice without recording a payment |
 | `GET /ordering/invoices` | Latest 50 closed sessions; use `?before=<last-id>` for older invoices |
 | `GET /ordering/invoices/:id` | A complete historical receipt |
 
@@ -155,8 +161,16 @@ Item additions accept `{ "staffId": 2, "productId": 1, "quantity": 1,
 "sessionId": null, "version": 0 }` for an empty table. The first addition opens
 the table. Subsequent additions and payments must send the returned session ID
 and version. A stale request returns `409` without changing the order; reload
-and review it before retrying. Concurrent additions/payments lock the same table.
+and review it before retrying. Concurrent additions, payments and closure lock the same table.
 Tables with open orders cannot be removed by reducing the configured table count.
+
+Closure accepts `{ "staffId": 2, "sessionId": 1, "version": 1 }` and returns
+the closed session with HTTP `200`. The staff member must be active and the
+session/version current; an empty or already-closed table returns `409`.
+It sets the closing timestamp, increments the version and releases the active
+table reference. It does not create payments, change the paid timestamp or erase
+an outstanding balance. The resulting invoice remains readable after catalog,
+table or staff deletion. A new order on the same table starts a new session.
 
 Payments accept `staffId`, `sessionId`, `version`, `method` (`cash`, `card`, `other`)
 and `mode`:

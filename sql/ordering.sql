@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS table_sessions (
   equal_parts_paid INTEGER NOT NULL DEFAULT 0,
   equal_total_cents BIGINT,
   CHECK ((closed_at IS NULL) = (active_table_number IS NOT NULL)),
-  CHECK ((paid_at IS NULL) = (closed_at IS NULL))
+  CONSTRAINT table_sessions_paid_requires_closed CHECK (paid_at IS NULL OR closed_at IS NOT NULL)
 );
 
 CREATE TABLE IF NOT EXISTS table_order_items (
