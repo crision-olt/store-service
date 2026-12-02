@@ -48,7 +48,7 @@ test('persists zone maps, validates membership and prevents stale overwrites', a
   for (const items of [
     [{ ...table, tableNumber: 2 }],
     [table, { ...table, id: 'another' }],
-    [{ ...wall, x: 999 }],
+    [{ ...wall, x: 1999 }],
     [{ ...table, width: 20 }],
     [{ ...bar, kind: 'unknown' }],
     [wall, { ...bar, id: wall.id }],
@@ -70,4 +70,18 @@ test('persists zone maps, validates membership and prevents stale overwrites', a
   assert.deepEqual(await call('PUT', { version: 1, items: [] }), {
     status: 200, body: { version: 2, items: [] },
   });
+  await db.exec('UPDATE restaurant_tables SET zone_id = 1; INSERT INTO restaurant_tables (number, zone_id) SELECT n, 1 FROM generate_series(4, 50) AS n');
+  const dense = {
+    version: 2,
+    items: [
+      { ...bar, width: 700, height: 300 },
+      { ...wall, y: 600, width: 1800 },
+      ...Array.from({ length: 50 }, (_, index) => ({
+        ...table, id: `table-${index + 1}`, tableNumber: index + 1,
+        x: 1000 + (index % 10) * 90, y: 800 + Math.floor(index / 10) * 90, width: 72, height: 72,
+      })),
+    ],
+  };
+  assert.deepEqual(await call('PUT', dense), { status: 200, body: { ...dense, version: 3 } });
+  assert.deepEqual((await call('GET')).body, { ...dense, version: 3 });
 });

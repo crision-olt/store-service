@@ -145,11 +145,14 @@ overwriting another edit (`409` means reload).
 
 Items contain a unique `id`, `kind` (`table`, `bar`, or `wall`), integer `x`,
 `y`, `width`, and `height`. Table items also contain `tableNumber`, unique within
-the map and assigned to that zone. Coordinates must fit the 1000 x 700 canvas.
+the map and assigned to that zone. Coordinates must fit the 2000 x 1400 canvas.
 Tables and bars are at least 72 x 72; wall dimensions are at least 12.
 Maps contain at most 150 items, and tables must not overlap each other.
 Map saves use the table-edit lock order to validate membership consistently.
 GET omits tables no longer assigned to the zone, preserving other layout items.
+The expanded workspace accepts existing layouts unchanged and needs no new SQL
+migration. Deploy the updated service with the frontend before saving items
+beyond the previous 1000 x 700 bounds.
 
 ## API Endpoints
 

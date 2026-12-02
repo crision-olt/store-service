@@ -21,7 +21,7 @@ function validItems(items) {
     if (!['x', 'y', 'width', 'height'].every((key) => Number.isInteger(item[key])) ||
         item.x < 0 || item.y < 0 || item.width < (item.kind === 'wall' ? 12 : 72) ||
         item.height < (item.kind === 'wall' ? 12 : 72) ||
-        item.x + item.width > 1000 || item.y + item.height > 700) return false;
+        item.x + item.width > 2000 || item.y + item.height > 1400) return false;
     if (item.kind === 'table') {
       if (!Number.isInteger(item.tableNumber) || item.tableNumber < 1 || item.tableNumber > 50 ||
           tables.has(item.tableNumber)) return false;
