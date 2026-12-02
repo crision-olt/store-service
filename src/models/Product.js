@@ -83,48 +83,53 @@ class Product {
   static async findSubcategories(categoryId) {
     const result = categoryId
       ? await pool.query(
-          'SELECT id, name, name_es AS "nameEs", category_id AS "categoryId" FROM subcategories WHERE category_id = $1 ORDER BY name, id',
+          'SELECT id, name, name_es AS "nameEs", category_id AS "categoryId", image_url AS "imageUrl" FROM subcategories WHERE category_id = $1 ORDER BY name, id',
           [categoryId]
         )
       : await pool.query(
-          'SELECT id, name, name_es AS "nameEs", category_id AS "categoryId" FROM subcategories ORDER BY name, id'
+          'SELECT id, name, name_es AS "nameEs", category_id AS "categoryId", image_url AS "imageUrl" FROM subcategories ORDER BY name, id'
         );
     return result.rows;
   }
 
   static async findCategories() {
-    const result = await pool.query('SELECT id, name, name_es AS "nameEs" FROM categories ORDER BY name, id');
+    const result = await pool.query('SELECT id, name, name_es AS "nameEs", image_url AS "imageUrl" FROM categories ORDER BY name, id');
     return result.rows;
   }
 
-  static async createCategory(name, nameEs) {
+  static async createCategory(name, nameEs, imageUrl) {
     const result = await pool.query(
-      'INSERT INTO categories (name, name_es) VALUES ($1, $2) RETURNING id, name, name_es AS "nameEs"',
-      [name, nameEs]
+      'INSERT INTO categories (name, name_es, image_url) VALUES ($1, $2, $3) RETURNING id, name, name_es AS "nameEs", image_url AS "imageUrl"',
+      [name, nameEs, imageUrl ?? null]
     );
     return result.rows[0];
   }
 
-  static async updateCategory(id, name, nameEs) {
+  static async updateCategory(id, name, nameEs, imageUrl) {
     const result = await pool.query(
-      'UPDATE categories SET name = $2, name_es = $3 WHERE id = $1 RETURNING id, name, name_es AS "nameEs"',
-      [id, name, nameEs]
+      `UPDATE categories SET name = $2, name_es = $3,
+       image_url = CASE WHEN $5::boolean THEN $4 ELSE image_url END
+       WHERE id = $1 RETURNING id, name, name_es AS "nameEs", image_url AS "imageUrl"`,
+      [id, name, nameEs, imageUrl ?? null, imageUrl !== undefined]
     );
     return result.rows[0];
   }
 
-  static async createSubcategory(name, nameEs, categoryId) {
+  static async createSubcategory(name, nameEs, categoryId, imageUrl) {
     const result = await pool.query(
-      'INSERT INTO subcategories (name, name_es, category_id) VALUES ($1, $2, $3) RETURNING id, name, name_es AS "nameEs", category_id AS "categoryId"',
-      [name, nameEs, categoryId]
+      `INSERT INTO subcategories (name, name_es, category_id, image_url) VALUES ($1, $2, $3, $4)
+       RETURNING id, name, name_es AS "nameEs", category_id AS "categoryId", image_url AS "imageUrl"`,
+      [name, nameEs, categoryId, imageUrl ?? null]
     );
     return result.rows[0];
   }
 
-  static async updateSubcategory(id, name, nameEs) {
+  static async updateSubcategory(id, name, nameEs, imageUrl) {
     const result = await pool.query(
-      'UPDATE subcategories SET name = $2, name_es = $3 WHERE id = $1 RETURNING id, name, name_es AS "nameEs", category_id AS "categoryId"',
-      [id, name, nameEs]
+      `UPDATE subcategories SET name = $2, name_es = $3,
+       image_url = CASE WHEN $5::boolean THEN $4 ELSE image_url END
+       WHERE id = $1 RETURNING id, name, name_es AS "nameEs", category_id AS "categoryId", image_url AS "imageUrl"`,
+      [id, name, nameEs, imageUrl ?? null, imageUrl !== undefined]
     );
     return result.rows[0];
   }

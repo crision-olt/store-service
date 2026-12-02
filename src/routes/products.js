@@ -14,9 +14,23 @@ const parseNames = (body) => {
   if (!body || ['name', 'nameEs'].some((field) =>
     typeof body[field] !== 'string' || !body[field].trim() || body[field].trim().length > 100
   )) {
-    return null;
+    return { error: 'name and nameEs must be non-empty strings of at most 100 characters' };
   }
-  return { name: body.name.trim(), nameEs: body.nameEs.trim() };
+  let imageUrl = body.imageUrl;
+  if (imageUrl !== undefined && imageUrl !== null) {
+    const error = 'imageUrl must be an HTTP(S) URL without credentials, at most 2048 characters, or null';
+    if (typeof imageUrl !== 'string' || imageUrl.trim().length > 2048) return { error };
+    imageUrl = imageUrl.trim() || null;
+    if (imageUrl !== null) {
+      try {
+        const url = new URL(imageUrl);
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return { error };
+      } catch {
+        return { error };
+      }
+    }
+  }
+  return { name: body.name.trim(), nameEs: body.nameEs.trim(), imageUrl };
 };
 
 // Create product
@@ -71,9 +85,9 @@ router.get('/categories', async (req, res) => {
 
 router.post('/categories', async (req, res) => {
   const names = parseNames(req.body);
-  if (!names) return res.status(400).json({ error: 'name and nameEs must be non-empty strings of at most 100 characters' });
+  if (names.error) return res.status(400).json({ error: names.error });
   try {
-    res.status(201).json(await Product.createCategory(names.name, names.nameEs));
+    res.status(201).json(await Product.createCategory(names.name, names.nameEs, names.imageUrl));
   } catch (err) {
     if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Category already exists' });
     console.error('Create category error:', err);
@@ -86,9 +100,9 @@ router.put('/categories/:id', async (req, res) => {
     return res.status(400).json({ error: 'Category id must be a positive integer' });
   }
   const names = parseNames(req.body);
-  if (!names) return res.status(400).json({ error: 'name and nameEs must be non-empty strings of at most 100 characters' });
+  if (names.error) return res.status(400).json({ error: names.error });
   try {
-    const category = await Product.updateCategory(Number(req.params.id), names.name, names.nameEs);
+    const category = await Product.updateCategory(Number(req.params.id), names.name, names.nameEs, names.imageUrl);
     if (!category) return res.status(404).json({ error: 'Category not found' });
     res.status(200).json(category);
   } catch (err) {
@@ -114,10 +128,10 @@ router.get('/subcategories', async (req, res) => {
 
 router.post('/subcategories', async (req, res) => {
   const names = parseNames(req.body);
-  if (!names) return res.status(400).json({ error: 'name and nameEs must be non-empty strings of at most 100 characters' });
+  if (names.error) return res.status(400).json({ error: names.error });
   if (!isId(req.body.categoryId)) return res.status(400).json({ error: 'categoryId must be a positive integer ID' });
   try {
-    res.status(201).json(await Product.createSubcategory(names.name, names.nameEs, req.body.categoryId));
+    res.status(201).json(await Product.createSubcategory(names.name, names.nameEs, req.body.categoryId, names.imageUrl));
   } catch (err) {
     if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Subcategory already exists in this category' });
     if (err.code === FOREIGN_KEY_VIOLATION) return res.status(400).json({ error: 'Category does not exist' });
@@ -131,9 +145,9 @@ router.put('/subcategories/:id', async (req, res) => {
     return res.status(400).json({ error: 'Subcategory id must be a positive integer' });
   }
   const names = parseNames(req.body);
-  if (!names) return res.status(400).json({ error: 'name and nameEs must be non-empty strings of at most 100 characters' });
+  if (names.error) return res.status(400).json({ error: names.error });
   try {
-    const subcategory = await Product.updateSubcategory(Number(req.params.id), names.name, names.nameEs);
+    const subcategory = await Product.updateSubcategory(Number(req.params.id), names.name, names.nameEs, names.imageUrl);
     if (!subcategory) return res.status(404).json({ error: 'Subcategory not found' });
     res.status(200).json(subcategory);
   } catch (err) {

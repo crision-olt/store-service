@@ -3,7 +3,8 @@ BEGIN;
 CREATE TABLE categories (
   id SERIAL PRIMARY KEY,
   name VARCHAR(100) NOT NULL UNIQUE,
-  name_es VARCHAR(100)
+  name_es VARCHAR(100),
+  image_url VARCHAR(2048)
 );
 
 CREATE TABLE subcategories (
@@ -11,6 +12,7 @@ CREATE TABLE subcategories (
   category_id INTEGER NOT NULL REFERENCES categories(id),
   name VARCHAR(100) NOT NULL,
   name_es VARCHAR(100),
+  image_url VARCHAR(2048),
   UNIQUE (category_id, name),
   UNIQUE (id, category_id)
 );
