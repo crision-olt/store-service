@@ -22,6 +22,7 @@ Centralized authentication microservice for SSO across multiple applications.
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/tables.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/zones.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/zone-maps.sql
+   psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering.sql
    ```
 
 3. **Configure environment:**
@@ -131,6 +132,57 @@ The list of table numbers replaces the previous assignment on edit; use `[]` for
 an empty zone. Tables can belong to only one zone. Outdoor tables must be
 removed from a zone before its outdoor area is disabled. Resizing the table
 count removes assignments for deleted tables.
+
+### Table ordering and payments
+
+Run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering.sql` after `sql/init.sql`,
+`sql/products.sql` and `sql/tables.sql` on both new and existing databases.
+The repeatable script only creates ordering tables and indexes; it does not
+modify existing catalog, user or table data.
+
+All `/ordering` endpoints require the existing authenticated session:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /ordering/staff` | Active staff choices (`id`, `email`) |
+| `GET /ordering/sessions` | Open tables, order additions, payments and balances |
+| `POST /ordering/tables/:number/items` | Add a product and snapshot its current name and price |
+| `POST /ordering/tables/:number/payments` | Record a payment; close automatically when the balance reaches zero |
+| `GET /ordering/invoices` | Latest 50 closed sessions; use `?before=<last-id>` for older invoices |
+| `GET /ordering/invoices/:id` | A complete historical receipt |
+
+Item additions accept `{ "staffId": 2, "productId": 1, "quantity": 1,
+"sessionId": null, "version": 0 }` for an empty table. The first addition opens
+the table. Subsequent additions and payments must send the returned session ID
+and version. A stale request returns `409` without changing the order; reload
+and review it before retrying. Concurrent additions/payments lock the same table.
+Tables with open orders cannot be removed by reducing the configured table count.
+
+Payments accept `staffId`, `sessionId`, `version`, `method` (`cash`, `card`, `other`)
+and `mode`:
+
+- `full`: pay the entire remaining balance.
+- `equal`: send `people` (2–100) for the first share, then omit it for each
+  subsequent share. Integer-cent remainders go to the first shares, so the sum
+  always matches the bill. Each share must be at least one cent.
+- `items`: send `items: [{ "itemId": 1, "quantity": 1 }]` to pay selected
+  quantities, never more than their unpaid quantity.
+
+Equal and itemized splits cannot be mixed within one session; either can be
+finished by paying the full remaining balance. Adding another round after a
+partial payment is allowed and resets an equal-split plan for the new balance
+without losing previous payments. Payment methods record a settlement only;
+this is not a card-processor integration. Catalog prices are used as-is;
+offers and invoice-wide discounts are not automatically applied.
+
+Each addition and payment stores both the selected staff identity and the
+authenticated account ID. Staff selection is attribution, not a second login
+or proof of identity. The session snapshots table number/name, product names in
+both languages, unit prices, quantities, staff names and timestamps. Historical
+records have no foreign keys to products or staff. The only table-configuration
+reference protects an active order and is cleared on closure, so closed receipts
+remain readable after a product, staff member or restaurant table is deleted.
+Opening, payment and closing timestamps include timezone information.
 
 ### Zone-map storage
 

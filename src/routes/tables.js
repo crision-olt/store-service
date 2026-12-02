@@ -51,6 +51,9 @@ router.put('/', async (req, res, next) => {
       client.release();
     }
   } catch (error) {
+    if (error.code === '23503' && error.constraint === 'table_sessions_active_table_number_fkey') {
+      return res.status(409).json({ error: 'Close open orders before removing their tables' });
+    }
     next(error);
   }
 });
