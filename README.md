@@ -21,6 +21,7 @@ Centralized authentication microservice for SSO across multiple applications.
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/discounts.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/tables.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/zones.sql
+   psql -v ON_ERROR_STOP=1 auth_sso -f sql/zone-maps.sql
    ```
 
 3. **Configure environment:**
@@ -130,6 +131,25 @@ The list of table numbers replaces the previous assignment on edit; use `[]` for
 an empty zone. Tables can belong to only one zone. Outdoor tables must be
 removed from a zone before its outdoor area is disabled. Resizing the table
 count removes assignments for deleted tables.
+
+### Zone-map storage
+
+Run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/zone-maps.sql` after `sql/zones.sql`
+before using the Zone maps page. This repeatable migration creates a separate
+layout table without modifying existing zones, tables, or assignments.
+
+Authenticated clients use `GET /zones/:id/map` and `PUT /zones/:id/map`.
+An empty layout is `{ "version": 0, "items": [] }`. PUT accepts that shape;
+each successful save increments `version`. Send the loaded version to avoid
+overwriting another edit (`409` means reload).
+
+Items contain a unique `id`, `kind` (`table`, `bar`, or `wall`), integer `x`,
+`y`, `width`, and `height`. Table items also contain `tableNumber`, unique within
+the map and assigned to that zone. Coordinates must fit the 1000 x 700 canvas.
+Tables and bars are at least 72 x 72; wall dimensions are at least 12.
+Maps contain at most 150 items, and tables must not overlap each other.
+Map saves use the table-edit lock order to validate membership consistently.
+GET omits tables no longer assigned to the zone, preserving other layout items.
 
 ## API Endpoints
 

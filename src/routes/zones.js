@@ -4,6 +4,7 @@ const { authenticateToken } = require('../middleware/auth');
 
 const router = express.Router();
 router.use(authenticateToken);
+router.use('/:id/map', require('./zone-maps'));
 
 router.get('/', async (req, res, next) => {
   try {
