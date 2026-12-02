@@ -3,3 +3,7 @@ CREATE TABLE IF NOT EXISTS restaurant_zone_maps (
   version INTEGER NOT NULL CHECK (version > 0),
   items JSONB NOT NULL CHECK (jsonb_typeof(items) = 'array')
 );
+
+ALTER TABLE restaurant_zone_maps
+  ADD COLUMN IF NOT EXISTS width INTEGER NOT NULL DEFAULT 2000 CHECK (width BETWEEN 320 AND 10000),
+  ADD COLUMN IF NOT EXISTS height INTEGER NOT NULL DEFAULT 1400 CHECK (height BETWEEN 320 AND 10000);

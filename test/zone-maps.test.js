@@ -8,6 +8,27 @@ const app = require('../src/app');
 const pool = require('../src/config/database');
 const User = require('../src/models/User');
 
+test('adds dimensions to existing map storage without changing layouts and is repeatable', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  for (const file of ['tables.sql', 'zones.sql']) {
+    await db.exec(await readFile(join(__dirname, '../sql', file), 'utf8'));
+  }
+  await db.exec(`CREATE TABLE restaurant_zone_maps (
+    zone_id INTEGER PRIMARY KEY REFERENCES restaurant_zones(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL CHECK (version > 0),
+    items JSONB NOT NULL CHECK (jsonb_typeof(items) = 'array')
+  )`);
+  await db.exec("INSERT INTO restaurant_zones (name) VALUES ('Legacy room')");
+  const items = [{ id: 'legacy-wall', kind: 'wall', x: 1980, y: 1300, width: 12, height: 12 }];
+  await db.query('INSERT INTO restaurant_zone_maps VALUES (1, 7, $1::jsonb)', [JSON.stringify(items)]);
+  const migration = await readFile(join(__dirname, '../sql/zone-maps.sql'), 'utf8');
+  await db.exec(migration);
+  await db.exec(migration);
+  assert.deepEqual((await db.query('SELECT version, items, width, height FROM restaurant_zone_maps')).rows,
+    [{ version: 7, items, width: 2000, height: 1400 }]);
+});
+
 test('persists zone maps, validates membership and prevents stale overwrites', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -84,4 +105,18 @@ test('persists zone maps, validates membership and prevents stale overwrites', a
   };
   assert.deepEqual(await call('PUT', dense), { status: 200, body: { ...dense, version: 3 } });
   assert.deepEqual((await call('GET')).body, { ...dense, version: 3 });
+  const configured = { ...dense, version: 3, width: 3000, height: 2000,
+    items: dense.items.map((item) => item.kind === 'wall' ? { ...item, x: 2800, y: 1800, width: 120 } : item) };
+  assert.deepEqual(await call('PUT', configured), { status: 200, body: { ...configured, version: 4 } });
+  await db.exec(migration);
+  assert.deepEqual((await call('GET')).body, { ...configured, version: 4 });
+  for (const size of [{ width: 1000, height: 2000 }, { width: 3000, height: 1000 }, { width: 319, height: 2000 },
+    { width: 10001, height: 2000 }, { width: 3000.5, height: 2000 }, { width: 3000 }]) {
+    assert.equal((await call('PUT', { ...configured, height: undefined, ...size, version: 4 })).status, 400);
+    assert.deepEqual((await call('GET')).body, { ...configured, version: 4 });
+  }
+  assert.deepEqual(await call('PUT', { version: 4, items: [] }), {
+    status: 200, body: { version: 5, width: 3000, height: 2000, items: [] },
+  });
+  assert.deepEqual((await call('GET', undefined, 2)).body, { version: 0, items: [] });
 });
