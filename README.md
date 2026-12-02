@@ -103,6 +103,28 @@ New databases already include these columns in `sql/products.sql` and `sql/offer
 For future named catalog entities, use `name` for English and `name_es` for Spanish;
 the JSON API uses `name` and `nameEs`.
 
+### Category and subcategory images
+
+Before deploying the image-aware catalog API on an existing database, run:
+
+```bash
+psql -v ON_ERROR_STOP=1 auth_sso -f sql/category-images.sql
+```
+
+This repeatable migration adds nullable `image_url` columns without changing
+names, category assignments or previously saved images. New databases already
+include them in `sql/products.sql`.
+
+Category and subcategory list/create/update responses include `imageUrl`.
+The existing `/products/categories` and `/products/subcategories` write endpoints
+accept this optional field: an absolute HTTP(S) URL without embedded credentials,
+up to 2048 characters. Surrounding whitespace is trimmed. Omission preserves an
+existing image on update and defaults to `null` on creation; `null` or a blank
+string removes it. Invalid values return HTTP `400`.
+
+Images are external URLs, not uploaded files. The service never fetches them;
+the frontend loads them directly as ordering-category backgrounds.
+
 ### Allergen catalog setup
 
 On an existing database, run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/allergens.sql`
