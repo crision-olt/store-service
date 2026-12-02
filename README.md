@@ -65,6 +65,32 @@ psql -v ON_ERROR_STOP=1 auth_sso -f sql/products-remove-stock.sql
 This permanently removes stored stock values without deleting products. Back up
 the database first. New databases do not need this migration.
 
+### User names and colors
+
+Before deploying the profile-aware service on an existing database, run:
+
+```bash
+psql -v ON_ERROR_STOP=1 auth_sso -f sql/user-profiles.sql
+```
+
+This repeatable migration preserves accounts, passwords, roles and blocking state.
+It initializes existing first names from the email prefix, with an empty surname
+and black color, without replacing previously edited profiles. New databases
+already include these columns in `sql/init.sql`.
+
+Registration accepts `firstName` (trimmed, 1–100 characters); surname is initially
+empty and color black. Older registration clients may omit the name, in which
+case the email prefix is used. Login and session response shapes are unchanged.
+`GET /users`, creation, editing and block/unblock responses include `firstName`,
+`lastName` and `color`. User creation/editing accept these fields; omitting them
+on edit preserves their current values. Surname can be empty, up to 100 characters.
+Supported colors are `#000000`, `#475569`, `#476b9e`, `#357478`, `#4d7257`,
+`#886827`, `#9b5365`, `#735a8e` and `#a45c40`.
+
+Staff listings include the same profile fields. New additions and payments save
+the current full name in their immutable `staffName` snapshot; old invoice
+attribution is never backfilled or rewritten.
+
 ### Bilingual catalog names
 
 On an existing database, run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/bilingual-names.sql`

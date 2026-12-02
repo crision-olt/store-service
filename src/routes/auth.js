@@ -4,11 +4,12 @@ const User = require('../models/User');
 const { generateToken } = require('../utils/jwt');
 const { authenticateToken } = require('../middleware/auth');
 const sessions = require('../utils/sessions');
+const { parseUserProfile } = require('../utils/user-profile');
 
 // Register endpoint (S1)
 router.post('/register', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, firstName } = req.body;
 
     // Validation
     if (!email || !password) {
@@ -19,6 +20,9 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
     }
 
+    const profile = parseUserProfile({ firstName });
+    if (profile.error) return res.status(400).json({ error: profile.error });
+
     // Check if user already exists
     const existingUser = await User.findByEmail(email);
     if (existingUser) {
@@ -26,7 +30,7 @@ router.post('/register', async (req, res) => {
     }
 
     // Create user
-    const user = await User.create(email, password);
+    const user = await User.create(email, password, profile.firstName);
     const token = generateToken(user.id);
 
     // Set httpOnly cookie

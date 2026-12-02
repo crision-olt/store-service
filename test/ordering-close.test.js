@@ -31,7 +31,7 @@ test('closing without payment keeps an unpaid invoice, protects versions and rel
   assert.deepEqual((await db.query('SELECT * FROM table_sessions ORDER BY id')).rows, original);
   await db.exec('DELETE FROM table_sessions; DELETE FROM restaurant_tables');
   await db.exec(`
-    INSERT INTO users (email, password, role_id) VALUES ('staff@example.test', 'unused', 1);
+    INSERT INTO users (email, password, role_id, first_name) VALUES ('staff@example.test', 'unused', 1, 'Alex');
     INSERT INTO restaurant_tables (number) VALUES (1);
     INSERT INTO categories (name) VALUES ('Drinks');
     INSERT INTO products (name, sku, category_id, price) VALUES ('Water', 'WATER', 1, 1.50);
@@ -88,6 +88,6 @@ test('closing without payment keeps an unpaid invoice, protects versions and rel
   await db.exec('DELETE FROM products; DELETE FROM restaurant_tables; DELETE FROM users');
   const historical = await call(`/invoices/${closed.body.id}`);
   assert.equal(historical.body.items[0].name, 'Water');
-  assert.equal(historical.body.items[0].staffName, 'staff@example.test');
+  assert.equal(historical.body.items[0].staffName, 'Alex');
   assert.equal(historical.body.balanceCents, 300);
 });

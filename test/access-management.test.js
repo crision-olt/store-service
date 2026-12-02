@@ -67,7 +67,7 @@ test('manages roles, permissions and user roles', async (t) => {
   assert.equal((await call('PUT', '/roles/999', { name: 'x', permissionIds: [] })).status, 404);
   assert.equal((await call('PUT', '/roles/2', { name: 'guest', permissionIds: [] })).status, 409);
 
-  const bare = ({ created_at, ...user }) => { assert.ok(created_at); return user; };
+  const bare = ({ created_at, firstName, lastName, color, ...user }) => { assert.ok(created_at); return user; };
   assert.deepEqual((await call('GET', '/users')).body.map(bare), [
     { id: 1, email: 'admin@example.com', blocked: false, role: { id: 1, name: 'admin' } },
     { id: 2, email: 'member@example.com', blocked: false, role: { id: 2, name: 'user' } }
@@ -135,4 +135,53 @@ test('manages roles, permissions and user roles', async (t) => {
   await call('PUT', '/users/3', { email: 'New@Example.com', roleId: 2 });
   assert.equal((await call('DELETE', `/roles/${role.id}`)).status, 204);
   assert.equal((await call('DELETE', `/roles/${role.id}`)).status, 404);
+
+  await t.test('registers a name with empty surname and black, then edits the profile safely', async () => {
+    const registered = await call('POST', '/auth/register', {
+      email: 'profile@example.test', password: 'secret-pass', firstName: '  Alex  ',
+      lastName: 'Not used at registration', color: '#476b9e',
+    });
+    assert.equal(registered.status, 201);
+    const id = registered.body.id;
+    const profile = async () => (await call('GET', '/users')).body.find((user) => user.id === id);
+    assert.deepEqual(
+      (({ firstName, lastName, color }) => ({ firstName, lastName, color }))(await profile()),
+      { firstName: 'Alex', lastName: '', color: '#000000' }
+    );
+    const input = { email: 'profile@example.test', roleId: 2 };
+    const edited = await call('PUT', `/users/${id}`, {
+      ...input, firstName: '  Sam ', lastName: ' Rivera  ', color: '#476b9e',
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.firstName, 'Sam');
+    assert.equal(edited.body.lastName, 'Rivera');
+    assert.equal(edited.body.color, '#476b9e');
+    assert.equal((await call('PUT', `/users/${id}`, input)).status, 200);
+    assert.equal((await profile()).lastName, 'Rivera');
+    assert.equal((await profile()).color, '#476b9e');
+    assert.equal((await call('PUT', `/users/${id}`, { ...input, lastName: '' })).body.lastName, '');
+    for (const invalid of [{ firstName: ' ' }, { firstName: null }, { firstName: 'a'.repeat(101) },
+      { lastName: 1 }, { lastName: 'a'.repeat(101) }, { color: '#ffffff' }, { color: 'red' }]) {
+      assert.equal((await call('PUT', `/users/${id}`, { ...input, ...invalid })).status, 400);
+    }
+    for (const firstName of ['', ' ', null, 123, 'a'.repeat(101)]) {
+      assert.equal((await call('POST', '/auth/register', {
+        email: 'invalid@example.test', password: 'secret-pass', firstName,
+      })).status, 400);
+    }
+    for (const [email, firstName] of [['compatible@example.test', 'compatible'], ['   @example.test', 'User']]) {
+      const legacy = await call('POST', '/auth/register', { email, password: 'secret-pass' });
+      assert.equal(legacy.status, 201);
+      assert.equal((await call('GET', '/users')).body.find((user) => user.id === legacy.body.id).firstName, firstName);
+    }
+    assert.equal((await login('profile@example.test', 'secret-pass')).status, 200);
+    const created = await call('POST', '/users', {
+      email: 'created-profile@example.test', password: 'secret-pass', roleId: 2,
+      firstName: 'Taylor', lastName: 'Lee', color: '#735a8e',
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.firstName, 'Taylor');
+    assert.equal(created.body.lastName, 'Lee');
+    assert.equal(created.body.color, '#735a8e');
+  });
 });

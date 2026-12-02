@@ -20,6 +20,7 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
       ('login@example.test', 'unused', 1), ('staff@example.test', 'unused', 1),
       ('blocked@example.test', 'unused', 1);
     UPDATE users SET blocked_at = CURRENT_TIMESTAMP WHERE id = 3;
+    UPDATE users SET first_name = 'Alex', last_name = 'Rivera', color = '#476b9e' WHERE id = 2;
     INSERT INTO restaurant_tables (number) VALUES (1), (2), (3);
     INSERT INTO categories (name) VALUES ('Drinks');
     INSERT INTO products (name, name_es, sku, category_id, price) VALUES
@@ -55,6 +56,9 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
 
   assert.equal((await call('GET', '/ordering/sessions', undefined, false)).status, 401);
   assert.deepEqual((await call('GET', '/ordering/staff')).body.map((user) => user.id), [1, 2]);
+  assert.deepEqual((await call('GET', '/ordering/staff')).body.find((user) => user.id === 2), {
+    id: 2, email: 'staff@example.test', firstName: 'Alex', lastName: 'Rivera', color: '#476b9e',
+  });
   assert.deepEqual((await call('GET', '/ordering/sessions')).body, []);
   assert.equal((await add(1, null, { staffId: 3 })).status, 400);
   assert.equal((await add(1, null, { quantity: -1 })).status, 400);
@@ -73,7 +77,7 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   assert.equal(session.state, 'open');
   assert.equal(session.items[0].name, 'Coca-Cola');
   assert.equal(session.items[0].nameEs, 'Coca-Cola ES');
-  assert.equal(session.items[0].staffName, 'staff@example.test');
+  assert.equal(session.items[0].staffName, 'Alex Rivera');
   assert.equal(session.items[0].authenticatedUserId, 1);
   assert.ok(session.items[0].addedAt);
   assert.ok(session.openedAt);
@@ -88,6 +92,7 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   assert.equal(response.status, 201);
   session = response.body;
   assert.equal(session.payments[0].amountCents, 251);
+  assert.equal(session.payments[0].staffName, 'Alex Rivera');
   assert.equal(session.balanceCents, 751);
   assert.equal(session.state, 'partially_paid');
   assert.equal(session.equalPartsRemaining, 3);
@@ -110,7 +115,7 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   // Historical receipts never depend on the current catalog, table or staff record.
   await db.exec(`
     UPDATE products SET name = 'Renamed', price = 99 WHERE id = 1;
-    UPDATE users SET email = 'renamed@example.test' WHERE id = 2;
+    UPDATE users SET email = 'renamed@example.test', first_name = 'Changed', last_name = '' WHERE id = 2;
     DELETE FROM products WHERE id = 1;
     DELETE FROM restaurant_tables WHERE number = 1;
     DELETE FROM users WHERE id = 2;
@@ -119,7 +124,8 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   assert.equal(invoice.tableName, 'Table 1');
   assert.equal(invoice.items[0].name, 'Coca-Cola');
   assert.equal(invoice.items[0].unitPriceCents, 334);
-  assert.equal(invoice.items[0].staffName, 'staff@example.test');
+  assert.equal(invoice.items[0].staffName, 'Alex Rivera');
+  assert.equal(invoice.payments[0].staffName, 'Alex Rivera');
   assert.equal(invoice.totalCents, 1002);
   assert.equal((await call('GET', '/ordering/invoices')).body[0].id, session.id);
   assert.equal((await call('GET', '/ordering/invoices/999')).status, 404);

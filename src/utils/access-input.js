@@ -1,3 +1,5 @@
+const { parseUserProfile } = require('./user-profile');
+
 const parseName = (body) => {
   if (!body || typeof body !== 'object' || Array.isArray(body) ||
       typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100) {
@@ -36,7 +38,9 @@ const parseUserInput = (body, { passwordRequired }) => {
   if ((passwordRequired || hasPassword) && (!hasPassword || body.password.length < 8 || body.password.length > 72)) {
     return { error: 'password must be between 8 and 72 characters' };
   }
-  return { email, roleId: body.roleId, password: hasPassword ? body.password : undefined };
+  const profile = parseUserProfile(body);
+  if (profile.error) return profile;
+  return { email, roleId: body.roleId, password: hasPassword ? body.password : undefined, ...profile };
 };
 
 module.exports = { parseName, parsePermissionIds, parseId, parseUserInput };

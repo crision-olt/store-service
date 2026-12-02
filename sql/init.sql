@@ -41,6 +41,12 @@ INSERT INTO role_permissions (role_id, permission_id)
 CREATE TABLE users (
   id SERIAL PRIMARY KEY,
   email VARCHAR(255) UNIQUE NOT NULL,
+  first_name VARCHAR(100) NOT NULL DEFAULT 'User' CHECK (length(btrim(first_name)) > 0),
+  last_name VARCHAR(100) NOT NULL DEFAULT '',
+  color VARCHAR(7) NOT NULL DEFAULT '#000000' CHECK (color IN (
+    '#000000', '#475569', '#476b9e', '#357478', '#4d7257',
+    '#886827', '#9b5365', '#735a8e', '#a45c40'
+  )),
   password VARCHAR(255) NOT NULL,
   role_id INTEGER NOT NULL REFERENCES roles(id),
   blocked_at TIMESTAMP,

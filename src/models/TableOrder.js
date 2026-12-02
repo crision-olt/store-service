@@ -72,7 +72,8 @@ async function lockTable(client, number, input) {
 
 async function loadStaff(client, id) {
   const { rows } = await client.query(
-    'SELECT id, email FROM users WHERE id = $1 AND blocked_at IS NULL FOR SHARE', [id],
+    `SELECT id, concat_ws(' ', first_name, NULLIF(last_name, '')) AS name
+     FROM users WHERE id = $1 AND blocked_at IS NULL FOR SHARE`, [id],
   );
   if (!rows[0]) throw new AccessError(400, 'Select an active staff member');
   return rows[0];
@@ -80,7 +81,10 @@ async function loadStaff(client, id) {
 
 class TableOrder {
   static async staff() {
-    const { rows } = await pool.query('SELECT id, email FROM users WHERE blocked_at IS NULL ORDER BY email, id');
+    const { rows } = await pool.query(`
+      SELECT id, email, first_name AS "firstName", last_name AS "lastName", color
+      FROM users WHERE blocked_at IS NULL ORDER BY email, id
+    `);
     return rows;
   }
 
@@ -128,7 +132,7 @@ class TableOrder {
           quantity, staff_id, staff_name, authenticated_user_id)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       `, [session.id, product.id, product.name, product.name_es, product.cents,
-        input.quantity, staff.id, staff.email, authenticatedUserId]);
+        input.quantity, staff.id, staff.name, authenticatedUserId]);
       return (await loadSessions(client, 'id = $1', [session.id]))[0];
     });
   }
@@ -191,7 +195,7 @@ class TableOrder {
       const payment = await client.query(`
         INSERT INTO table_payments (session_id, mode, method, amount_cents, staff_id, staff_name, authenticated_user_id)
         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id
-      `, [session.id, input.mode, input.method, amount, staff.id, staff.email, authenticatedUserId]);
+      `, [session.id, input.mode, input.method, amount, staff.id, staff.name, authenticatedUserId]);
       for (const selection of allocations) {
         await client.query(`
           INSERT INTO table_payment_items (payment_id, item_id, quantity) VALUES ($1, $2, $3)
