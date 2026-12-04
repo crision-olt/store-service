@@ -125,6 +125,19 @@ string removes it. Invalid values return HTTP `400`.
 Images are external URLs, not uploaded files. The service never fetches them;
 the frontend loads them directly as ordering-category backgrounds.
 
+### Product images
+
+Before deploying on an existing database, run:
+
+```bash
+psql -v ON_ERROR_STOP=1 auth_sso -f sql/product-images.sql
+```
+
+This repeatable migration adds a nullable image URL without changing existing
+products. New databases already include it in `sql/products.sql`. Product
+create, update, and read endpoints support `imageUrl` with the same validation
+and omission/clearing behavior as category images. Images remain external URLs.
+
 ### Allergen catalog setup
 
 On an existing database, run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/allergens.sql`

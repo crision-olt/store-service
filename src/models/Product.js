@@ -34,11 +34,11 @@ async function saveProduct(sql, params, allergenIds) {
 }
 
 class Product {
-  static async create({ name, nameEs, description, sku, categoryId, subcategoryId, price, allergenIds }) {
+  static async create({ name, nameEs, description, sku, categoryId, subcategoryId, price, allergenIds, imageUrl }) {
     return saveProduct(
-      `INSERT INTO products (name, name_es, description, sku, category_id, subcategory_id, price)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [name, nameEs, description, sku, categoryId, subcategoryId, price],
+      `INSERT INTO products (name, name_es, description, sku, category_id, subcategory_id, price, image_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [name, nameEs, description, sku, categoryId, subcategoryId, price, imageUrl ?? null],
       allergenIds
     );
   }
@@ -48,12 +48,13 @@ class Product {
     return toProduct(result.rows[0]);
   }
 
-  static async update(id, { name, nameEs, description, sku, categoryId, subcategoryId, price, allergenIds }) {
+  static async update(id, { name, nameEs, description, sku, categoryId, subcategoryId, price, allergenIds, imageUrl }) {
     return saveProduct(
       `UPDATE products
-       SET name = $2, name_es = $3, description = $4, sku = $5, category_id = $6, subcategory_id = $7, price = $8
+       SET name = $2, name_es = $3, description = $4, sku = $5, category_id = $6, subcategory_id = $7, price = $8,
+           image_url = CASE WHEN $10::boolean THEN $9 ELSE image_url END
        WHERE id = $1 AND archived_at IS NULL RETURNING id`,
-      [id, name, nameEs, description, sku, categoryId, subcategoryId, price],
+      [id, name, nameEs, description, sku, categoryId, subcategoryId, price, imageUrl ?? null, imageUrl !== undefined],
       allergenIds
     );
   }

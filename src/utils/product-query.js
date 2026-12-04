@@ -5,6 +5,7 @@ const MAX_PRICE = 99999999.99;
 const MAX_ID = 2147483647;
 const PRODUCT_COLUMNS = `id, name, description, sku,
   name_es AS "nameEs",
+  image_url AS "imageUrl",
   category_id AS "categoryId",
   (SELECT name FROM categories WHERE id = products.category_id) AS "categoryName",
   (SELECT name_es FROM categories WHERE id = products.category_id) AS "categoryNameEs",
@@ -38,6 +39,21 @@ const parseInteger = (raw, name, { min, max }) => {
 };
 
 const escapeLike = (term) => term.replace(/[\\%_]/g, '\\$&');
+
+const parseImageUrl = (value) => {
+  if (value === undefined || value === null) return { value };
+  const error = 'imageUrl must be an HTTP(S) URL without credentials, at most 2048 characters, or null';
+  if (typeof value !== 'string' || value.trim().length > 2048) return { error };
+  const trimmed = value.trim();
+  if (!trimmed) return { value: null };
+  try {
+    const url = new URL(trimmed);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return { error };
+  } catch {
+    return { error };
+  }
+  return { value: trimmed };
+};
 
 // Parses and validates GET /products query params. Returns { filters } or { error }.
 const parseListQuery = (query = {}) => {
@@ -193,6 +209,9 @@ const parseProductInput = (body) => {
   };
 
   const product = {};
+  const image = parseImageUrl(body.imageUrl);
+  if (image.error) return { error: image.error };
+  if (image.value !== undefined) product.imageUrl = image.value;
   for (const [field, maxLength] of [['name', 255], ['nameEs', 255], ['sku', 64]]) {
     const result = requiredText(field, maxLength);
     if (result.error) return { error: result.error };
@@ -244,5 +263,6 @@ module.exports = {
   PRODUCT_COLUMNS,
   parseListQuery,
   buildListQuery,
-  parseProductInput
+  parseProductInput,
+  parseImageUrl
 };

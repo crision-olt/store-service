@@ -22,6 +22,7 @@ CREATE TABLE products (
   name VARCHAR(255) NOT NULL,
   name_es VARCHAR(255),
   description TEXT,
+  image_url VARCHAR(2048),
   sku VARCHAR(64) UNIQUE NOT NULL,
   category_id INTEGER NOT NULL,
   subcategory_id INTEGER,

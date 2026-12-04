@@ -54,6 +54,20 @@ test('edits products through the API and leaves rejected updates unchanged', asy
   };
   const created = await call('POST', '', original);
   assert.equal(created.status, 201);
+  assert.equal(created.body.imageUrl, null);
+  const image = 'https://images.example.test/mug.webp';
+  const withImage = await call('POST', '', { ...original, sku: 'IMAGE-1', imageUrl: ` ${image} ` });
+  assert.equal(withImage.status, 201);
+  assert.equal(withImage.body.imageUrl, image);
+  const imagePath = `/${withImage.body.id}`;
+  assert.equal((await call('PUT', imagePath, { ...original, sku: 'IMAGE-1' })).body.imageUrl, image);
+  assert.equal((await call('GET', '?search=IMAGE-1')).body.data[0].imageUrl, image);
+  for (const invalid of ['javascript:alert(1)', 'https://user:password@example.test/a.png', 42]) {
+    assert.equal((await call('PUT', imagePath, { ...original, sku: 'IMAGE-1', imageUrl: invalid })).status, 400);
+    assert.equal((await call('GET', imagePath)).body.imageUrl, image);
+  }
+  assert.equal((await call('PUT', imagePath, { ...original, sku: 'IMAGE-1', imageUrl: '' })).body.imageUrl, null);
+  assert.equal((await call('POST', `${imagePath}/archive`)).status, 204);
   assert.equal(Object.hasOwn(created.body, 'stock'), false);
   const other = await call('POST', '', { ...original, name: 'Plate', sku: 'PLATE-1' });
   assert.equal(other.status, 201);

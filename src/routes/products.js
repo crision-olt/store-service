@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Product = require('../models/Product');
 const { authenticateToken } = require('../middleware/auth');
-const { parseListQuery, parseProductInput } = require('../utils/product-query');
+const { parseListQuery, parseProductInput, parseImageUrl } = require('../utils/product-query');
 
 router.use(authenticateToken);
 
@@ -16,21 +16,9 @@ const parseNames = (body) => {
   )) {
     return { error: 'name and nameEs must be non-empty strings of at most 100 characters' };
   }
-  let imageUrl = body.imageUrl;
-  if (imageUrl !== undefined && imageUrl !== null) {
-    const error = 'imageUrl must be an HTTP(S) URL without credentials, at most 2048 characters, or null';
-    if (typeof imageUrl !== 'string' || imageUrl.trim().length > 2048) return { error };
-    imageUrl = imageUrl.trim() || null;
-    if (imageUrl !== null) {
-      try {
-        const url = new URL(imageUrl);
-        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return { error };
-      } catch {
-        return { error };
-      }
-    }
-  }
-  return { name: body.name.trim(), nameEs: body.nameEs.trim(), imageUrl };
+  const image = parseImageUrl(body.imageUrl);
+  if (image.error) return { error: image.error };
+  return { name: body.name.trim(), nameEs: body.nameEs.trim(), imageUrl: image.value };
 };
 
 // Create product

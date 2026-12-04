@@ -4,6 +4,19 @@ const { readFile } = require('node:fs/promises');
 const { join } = require('node:path');
 const { PGlite } = require('@electric-sql/pglite');
 
+test('product image migration preserves existing products and is repeatable', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO products VALUES (1, 'Mug')");
+  const migration = await readFile(join(__dirname, '../sql/product-images.sql'), 'utf8');
+  await db.exec(migration);
+  assert.deepEqual((await db.query('SELECT * FROM products')).rows, [{ id: 1, name: 'Mug', image_url: null }]);
+  await db.exec("UPDATE products SET image_url = 'https://images.example.test/mug.webp'");
+  await db.exec(migration);
+  assert.deepEqual((await db.query('SELECT * FROM products')).rows,
+    [{ id: 1, name: 'Mug', image_url: 'https://images.example.test/mug.webp' }]);
+});
+
 test('creates the product schema with category and subcategory relationships', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
