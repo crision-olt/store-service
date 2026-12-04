@@ -45,6 +45,10 @@ router.post('/tables/:number/items', route(async (req, res) => {
   }
   res.status(201).json(await TableOrder.add(Number(req.params.number), req.body, req.userId));
 }));
+router.post('/tables/:number/items/:id/decrease', route(async (req, res) => {
+  if (!pathId(req.params.id)) return res.status(400).json({ error: 'Invalid order item id' });
+  res.json(await TableOrder.decrease(Number(req.params.number), Number(req.params.id), req.body, req.userId));
+}));
 router.post('/tables/:number/close', route(async (req, res) => {
   res.json(await TableOrder.close(Number(req.params.number), req.body));
 }));

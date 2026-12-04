@@ -17,7 +17,7 @@ async function loadSessions(client, condition, parameters = []) {
       i.staff_id AS "staffId", i.staff_name AS "staffName",
       i.authenticated_user_id AS "authenticatedUserId", i.added_at AS "addedAt",
       COALESCE((SELECT SUM(p.quantity) FROM table_payment_items p WHERE p.item_id = i.id), 0) AS "paidQuantity"
-    FROM table_order_items i WHERE i.session_id = ANY($1::integer[]) ORDER BY i.id
+    FROM table_order_items i WHERE i.session_id = ANY($1::integer[]) AND i.quantity > 0 ORDER BY i.id
   `, [ids]);
   const payments = await client.query(`
     SELECT id, session_id AS "sessionId", mode, method, amount_cents AS "amountCents",
@@ -146,6 +146,28 @@ class TableOrder {
         UPDATE table_sessions SET version = version + 1,
           closed_at = clock_timestamp(), active_table_number = NULL
         WHERE id = $1
+      `, [session.id]);
+      return (await loadSessions(client, 'id = $1', [session.id]))[0];
+    });
+  }
+
+  static decrease(number, itemId, input, authenticatedUserId) {
+    return transaction(async (client) => {
+      const session = await lockTable(client, number, input);
+      if (!session) throw new AccessError(409, 'The table has no open order');
+      const staff = await loadStaff(client, input.staffId);
+      const item = session.items.find((candidate) => candidate.id === itemId);
+      if (!item || item.quantity <= item.paidQuantity || session.balanceCents < item.unitPriceCents) {
+        throw new AccessError(400, 'This item cannot be reduced below its paid amount');
+      }
+      await client.query('UPDATE table_order_items SET quantity = quantity - 1 WHERE id = $1', [item.id]);
+      await client.query(`
+        INSERT INTO table_order_item_adjustments (item_id, staff_id, staff_name, authenticated_user_id)
+        VALUES ($1, $2, $3, $4)
+      `, [item.id, staff.id, staff.name, authenticatedUserId]);
+      await client.query(`
+        UPDATE table_sessions SET version = version + 1,
+          equal_parts = NULL, equal_parts_paid = 0, equal_total_cents = NULL WHERE id = $1
       `, [session.id]);
       return (await loadSessions(client, 'id = $1', [session.id]))[0];
     });

@@ -24,6 +24,7 @@ Centralized authentication microservice for SSO across multiple applications.
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/zone-maps.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-close.sql
+   psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-item-adjustments.sql
    ```
 
 3. **Configure environment:**
@@ -205,6 +206,9 @@ Then run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-close.sql`.
 This repeatable upgrade relaxes only the paid/closed timestamp constraint, so a
 table can close without pretending a payment was received. Apply it to existing
 installations before deploying the close endpoint; no stored invoices are rewritten.
+Then run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-item-adjustments.sql`
+before deploying quantity reductions. This repeatable migration preserves existing
+order lines and records who removed each unit, including fully removed lines.
 
 All `/ordering` endpoints require the existing authenticated session:
 
@@ -213,6 +217,7 @@ All `/ordering` endpoints require the existing authenticated session:
 | `GET /ordering/staff` | Active staff choices (`id`, `email`) |
 | `GET /ordering/sessions` | Open tables, order additions, payments and balances |
 | `POST /ordering/tables/:number/items` | Add a product and snapshot its current name and price |
+| `POST /ordering/tables/:number/items/:id/decrease` | Remove one unpaid unit from an order line |
 | `POST /ordering/tables/:number/payments` | Record a payment; close automatically when the balance reaches zero |
 | `POST /ordering/tables/:number/close` | Close an order and save its invoice without recording a payment |
 | `GET /ordering/invoices` | Latest 50 closed sessions; use `?before=<last-id>` for older invoices |
@@ -224,6 +229,12 @@ the table. Subsequent additions and payments must send the returned session ID
 and version. A stale request returns `409` without changing the order; reload
 and review it before retrying. Concurrent additions, payments and closure lock the same table.
 Tables with open orders cannot be removed by reducing the configured table count.
+
+Quantity reductions accept `{ "staffId": 2, "sessionId": 1, "version": 1 }`.
+They preserve the original line and record each reduction with staff and
+authenticated-user attribution. A line disappears from receipts when its
+quantity reaches zero. Reductions cannot remove paid units or lower the total
+below payments already recorded; they reset any pending equal-split plan.
 
 Closure accepts `{ "staffId": 2, "sessionId": 1, "version": 1 }` and returns
 the closed session with HTTP `200`. The staff member must be active and the
