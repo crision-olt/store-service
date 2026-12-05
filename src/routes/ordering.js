@@ -2,6 +2,7 @@ const express = require('express');
 const { authenticateToken } = require('../middleware/auth');
 const { AccessError } = require('../utils/access-error');
 const TableOrder = require('../models/TableOrder');
+const sessions = require('../utils/sessions');
 
 const router = express.Router();
 router.use(authenticateToken);
@@ -18,6 +19,17 @@ const route = (handler) => async (req, res, next) => {
 
 router.get('/staff', route(async (req, res) => res.json(await TableOrder.staff())));
 router.get('/sessions', route(async (req, res) => res.json(await TableOrder.active())));
+router.get('/events', (req, res) => {
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.flushHeaders();
+  res.write(': connected\n\n');
+  sessions.add(req.userId, res, { ordering: true });
+});
 router.get('/invoices', route(async (req, res) => {
   if (req.query.before !== undefined && (typeof req.query.before !== 'string' || !pathId(req.query.before))) {
     return res.status(400).json({ error: 'Invalid invoice cursor' });
@@ -43,14 +55,20 @@ router.post('/tables/:number/items', route(async (req, res) => {
   if (!isId(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
     return res.status(400).json({ error: 'Select a product and a quantity between 1 and 999' });
   }
-  res.status(201).json(await TableOrder.add(Number(req.params.number), req.body, req.userId));
+  const saved = await TableOrder.add(Number(req.params.number), req.body, req.userId);
+  sessions.broadcast('ordering-changed');
+  res.status(201).json(saved);
 }));
 router.post('/tables/:number/items/:id/decrease', route(async (req, res) => {
   if (!pathId(req.params.id)) return res.status(400).json({ error: 'Invalid order item id' });
-  res.json(await TableOrder.decrease(Number(req.params.number), Number(req.params.id), req.body, req.userId));
+  const saved = await TableOrder.decrease(Number(req.params.number), Number(req.params.id), req.body, req.userId);
+  sessions.broadcast('ordering-changed');
+  res.json(saved);
 }));
 router.post('/tables/:number/close', route(async (req, res) => {
-  res.json(await TableOrder.close(Number(req.params.number), req.body));
+  const saved = await TableOrder.close(Number(req.params.number), req.body);
+  sessions.broadcast('ordering-changed');
+  res.json(saved);
 }));
 router.post('/tables/:number/payments', route(async (req, res) => {
   const { mode, method, people, items } = req.body;
@@ -61,7 +79,9 @@ router.post('/tables/:number/payments', route(async (req, res) => {
         new Set(items.map((item) => item.itemId)).size !== items.length))) {
     return res.status(400).json({ error: 'Invalid payment method or split selection' });
   }
-  res.status(201).json(await TableOrder.pay(Number(req.params.number), req.body, req.userId));
+  const saved = await TableOrder.pay(Number(req.params.number), req.body, req.userId);
+  sessions.broadcast('ordering-changed');
+  res.status(201).json(saved);
 }));
 
 module.exports = router;
