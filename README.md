@@ -216,6 +216,7 @@ All `/ordering` endpoints require the existing authenticated session:
 | --- | --- |
 | `GET /ordering/staff` | Active staff choices (`id`, `email`) |
 | `GET /ordering/sessions` | Open tables, order additions, payments and balances |
+| `GET /ordering/events` | Server-sent notifications when active orders change |
 | `POST /ordering/tables/:number/items` | Add a product and snapshot its current name and price |
 | `POST /ordering/tables/:number/items/:id/decrease` | Remove one unpaid unit from an order line |
 | `POST /ordering/tables/:number/payments` | Record a payment; close automatically when the balance reaches zero |
@@ -356,6 +357,12 @@ Authenticated clients receive instant sign-out notifications over Server-Sent Ev
 | Authentication | Valid `token` cookie (`httpOnly`, `SameSite=Lax`); unauthenticated or blocked users receive `401`. |
 | Reverse proxies | Must not buffer or close idle SSE streams (`X-Accel-Buffering: no` is set on the response). |
 | Scaling | Open streams are stored in an in-memory `Map` per service instance; with multiple instances, blocked users still get `401` on their next request. |
+
+Ordering uses `GET /ordering/events` with the same authentication and heartbeat.
+After a committed order addition, reduction, payment or closure, the service
+sends `ordering-changed`; clients reload active sessions on each event and
+reconnection. Streams and notifications are local to one service instance, so
+multiple instances need a shared event broker for cross-instance updates.
 
 Protection (returns `409`): the `user` role (used by registration) cannot be renamed
 or deleted. Unknown IDs return `404`.
