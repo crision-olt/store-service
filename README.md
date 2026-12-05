@@ -383,6 +383,8 @@ An unauthenticated request returns `401`. Look up permission IDs before assignin
   - `sortBy` - `id`, `name`, `sku`, `category`, `subcategory`, `price` or `created_at` (default `created_at`)
   - `sortOrder` - `asc` or `desc` (default `desc`)
   - `page` (default `1`), `pageSize` (default `10`, max `100`)
+- Product lists are not paged in the frontend because restaurants are expected to
+  have no more than 100 products. The API still supports pagination.
 - Products include `nameEs`, `categoryId`, `categoryName`, `categoryNameEs`, `subcategoryId`, `subcategoryName` and `subcategoryNameEs`; Spanish names may be `null` on records created before bilingual naming was introduced, and subcategory fields may be `null`.
 - Product responses also include `allergenIds`. On create or edit, send an array of
   IDs from `GET /allergens`. On edit, `[]` clears the assignments; omitting the
