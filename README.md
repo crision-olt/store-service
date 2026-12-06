@@ -376,10 +376,12 @@ deployment; Redis Pub/Sub channels are not isolated by database number.
 
 `GET /health/status` reports the service, database, and Redis as `up` or `down`;
 Redis is `not-configured` when `REDIS_URL` is absent. The database check runs
-`SELECT 1`; it does not verify schema or migrations. Redis is checked with a
-Pub/Sub round trip on the session-events channel. Results are shared for five
-seconds to limit repeated probes, and responses are not cached by browsers.
-The existing `GET /health` remains a service-only liveness check.
+`SELECT 1` using a separate, time-limited connection with the same database
+settings; it does not verify schema, migrations, or application pool capacity.
+Redis is checked with a Pub/Sub round trip on the session-events channel.
+Results are shared for five seconds to limit repeated probes, and responses are
+not cached by browsers. The existing `GET /health` remains a service-only
+liveness check.
 
 Protection (returns `409`): the `user` role (used by registration) cannot be renamed
 or deleted. Unknown IDs return `404`.

@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { Pool } = require('pg');
 const app = require('../src/app');
-const pool = require('../src/config/database');
 const sessionEvents = require('../src/utils/session-events');
 
 test('public health status reports dependency failures without exposing errors', async (t) => {
-  const query = t.mock.method(pool, 'query', async () => ({ rows: [{ '?column?': 1 }] }));
+  const query = t.mock.method(Pool.prototype, 'query', async () => ({ rows: [{ '?column?': 1 }] }));
   const redis = t.mock.method(sessionEvents, 'checkHealth', async () => 'up');
   const log = t.mock.method(console, 'error', () => {});
   let now = 0;

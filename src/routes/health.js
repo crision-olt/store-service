@@ -1,37 +1,28 @@
 const express = require('express');
+const { Pool } = require('pg');
 const pool = require('../config/database');
 const sessionEvents = require('../utils/session-events');
 
 const router = express.Router();
-let databaseProbe;
+const healthPool = new Pool({
+  ...pool.options,
+  max: 1,
+  connectionTimeoutMillis: 1000,
+  query_timeout: 1000,
+  idleTimeoutMillis: 1000,
+});
+healthPool.on('error', (error) => console.error('Database health connection error:', error));
 let statusProbe;
 let cachedStatus;
 let cachedUntil = 0;
 
 async function checkDatabase() {
-  if (!databaseProbe) {
-    databaseProbe = Promise.resolve()
-      .then(() => pool.query('SELECT 1'))
-      .then(() => 'up')
-      .catch((error) => {
-        console.error('Database health check failed:', error);
-        return 'down';
-      })
-      .finally(() => { databaseProbe = undefined; });
-  }
-  let timer;
   try {
-    return await Promise.race([
-      databaseProbe,
-      new Promise((resolve) => {
-        timer = setTimeout(() => {
-          console.error('Database health check timed out');
-          resolve('down');
-        }, 2000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
+    await healthPool.query('SELECT 1');
+    return 'up';
+  } catch (error) {
+    console.error('Database health check failed:', error);
+    return 'down';
   }
 }
 
