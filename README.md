@@ -25,6 +25,7 @@ needs one.
 | Staff ordering | Select staff, add/decrease items, close tables and review invoices. | Stores audited orders and receipts; `GET /ordering/invoices/:id` is not used by the frontend, which uses the invoice list. |
 | Payments | Payment transport and a mutation hook exist, but the ordering screen has no payment controls. | Records full, equal-split and itemized payments; no payment-provider integration. |
 | Customer ordering | Public menu, Google sign-in, PIN access, requests, order/payment totals and reviews. | Separate customer sessions, table access, requests, reviews and abuse limits. |
+| Table QR printing | Preview permanent customer ordering QR codes for every configured table at `/table-qr`; print or save as PDF using the browser. | Uses the existing table list; no PDF endpoint or visit PIN is needed. |
 | Customer moderation | Staff approve/reject requests, reset PINs, view reviews and block/unblock customers. | Provides those operations. `GET /ordering/tables/:number/requests` is unused by the frontend, which uses the aggregate inbox. |
 | Excel export | Exports the filtered product-table snapshot. | Generates XLSX from submitted rows; it does not independently query the product catalog for this export. |
 | Service status and events | Displays connection status and responds to staff session and ordering events. | Exposes status and event streams; the simpler `GET /health` liveness endpoint is for infrastructure, not the status UI. |
