@@ -41,11 +41,33 @@ test('stores resized images and serves them by URL', async (t) => {
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}/images`;
   process.env.CATALOG_IMAGE_PUBLIC_URL = new URL(base).origin;
-  t.after(() => { delete process.env.CATALOG_IMAGE_PUBLIC_URL; });
+  process.env.CATALOG_IMAGE_PUBLIC_ALIASES = 'https://catalog-alias.example';
+  t.after(() => {
+    delete process.env.CATALOG_IMAGE_PUBLIC_URL;
+    delete process.env.CATALOG_IMAGE_PUBLIC_ALIASES;
+  });
   const sharp = require('sharp');
   const input = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: '#ff0000' } })
     .png().toBuffer();
   const cookie = `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`;
+  process.env.CATALOG_IMAGE_PUBLIC_ALIASES = 'not-a-url';
+  const invalidAlias = await fetch(base, {
+    method: 'POST', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: input,
+  });
+  assert.equal(invalidAlias.status, 503);
+  process.env.CATALOG_IMAGE_PUBLIC_ALIASES = 'https://catalog-alias.example';
+  const mismatchedUpload = await fetch(base, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png', Cookie: cookie, 'X-Catalog-Image-Origin': 'https://wrong.example' },
+    body: input,
+  });
+  assert.equal(mismatchedUpload.status, 503);
+  const mismatchedSave = await fetch(new URL('/products/categories', base), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Catalog-Image-Origin': 'https://wrong.example' },
+    body: JSON.stringify({ name: 'Mismatch', nameEs: 'Mismatch', imageUrl: 'https://external.example/image.png' }),
+  });
+  assert.equal(mismatchedSave.status, 503);
   assert.equal((await fetch(base, { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: input })).status, 401);
   const invalid = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: 'not an image' });
   assert.equal(invalid.status, 400);
@@ -88,7 +110,7 @@ test('stores resized images and serves them by URL', async (t) => {
   await db.query(
     `INSERT INTO products (name, sku, category_id, price, image_url, archived_at)
      VALUES ('Archived', 'ARCHIVED', 1, 1, $1, CURRENT_TIMESTAMP)`,
-    [new URL(path, base).href]
+    [`https://catalog-alias.example${path}`]
   );
   await db.query("UPDATE categories SET image_url = NULL WHERE name = 'Referenced'");
   await db.query(
@@ -99,11 +121,13 @@ test('stores resized images and serves them by URL', async (t) => {
     INSERT INTO catalog_images (id, content)
     SELECT ('00000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, decode('aa', 'hex')
     FROM generate_series(1, 118) n;
+  `);
+  await db.query(`
     INSERT INTO categories (name, image_url)
-    SELECT 'Active ' || n, 'https://other.example/images/' ||
+    SELECT 'Active ' || n, $1 ||
       ('00000000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))
     FROM generate_series(1, 118) n;
-  `);
+  `, [`${base}/`]);
   assert.equal((await db.query('SELECT count(*)::int AS count FROM catalog_images')).rows[0].count, 120);
   await db.query('UPDATE catalog_image_storage SET used_bytes = 999999999 WHERE singleton = true');
   const full = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: small });
@@ -113,6 +137,9 @@ test('stores resized images and serves them by URL', async (t) => {
   const stillShared = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: small });
   assert.equal(stillShared.status, 507);
   await db.query("UPDATE subcategories SET image_url = NULL WHERE name = 'Shared'");
+  await db.query("INSERT INTO categories (name, image_url) VALUES ('External copy', $1)", [
+    `https://external.example${smallPath}`,
+  ]);
   rejectInsert = true;
   const failedAfterReclaim = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: small });
   rejectInsert = false;
@@ -131,6 +158,7 @@ test('stores resized images and serves them by URL', async (t) => {
   const expired = await createCategory(new URL(smallPath, base).href, 'Expired');
   assert.equal(expired.status, 422);
   assert.match((await expired.json()).error, /upload.*again/i);
+  assert.equal((await createCategory(`https://catalog-alias.example${smallPath}`, 'Expired alias')).status, 422);
   const staleUrl = new URL(smallPath.replaceAll('-', '%2D') + '?cache=1', base).href;
   const product = { name: 'Stale product', nameEs: 'Stale product', sku: 'STALE', categoryId: 2, price: 1, imageUrl: staleUrl };
   await db.query("INSERT INTO products (name, sku, category_id, price) VALUES ('Active', 'ACTIVE', 2, 1)");

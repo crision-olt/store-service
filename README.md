@@ -37,6 +37,14 @@ Centralized authentication microservice for SSO across multiple applications.
    `http://localhost:5173`), not the API URL.
    `CATALOG_IMAGE_PUBLIC_URL` must be the same public service origin as the
    frontend's `AUTH_SERVICE_URL`. Keep this origin stable across all instances.
+   The current frontend sends its origin with uploads and image-bearing saves;
+   the service rejects mismatches. Older clients do not send this check, so
+   upgrade them and verify the configured origins before deploying this version.
+   Set `CATALOG_IMAGE_PUBLIC_ALIASES` to a comma-separated list of every other
+   service origin used by catalog image URLs. An undeclared alias is treated as
+   an external host, so cleanup can delete images referenced through that alias.
+   Check existing URLs and configure the same complete list on every instance
+   before deploying this version.
    For multiple service instances, set `REDIS_URL` on every instance to the
    same Redis server. Leave it unset for single-instance local notifications.
 

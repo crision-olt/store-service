@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const sharp = require('sharp');
 const pool = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
-const { maxImageBytes, maxStorageBytes, publicImageId, reclaimImages } = require('../utils/catalog-images');
+const { maxImageBytes, maxStorageBytes, validateClientOrigin, reclaimImages } = require('../utils/catalog-images');
 
 const router = express.Router();
 const types = ['image/jpeg', 'image/png', 'image/webp'];
@@ -21,7 +21,7 @@ router.post('/', authenticateToken, (req, res, next) => {
     return res.status(400).json({ error: 'A JPEG, PNG, or WebP image is required' });
   }
   try {
-    publicImageId(null);
+    validateClientOrigin(req.get('X-Catalog-Image-Origin'));
   } catch (error) {
     console.error('Image service configuration error:', error);
     return res.status(503).json({ error: 'Image service is not configured' });

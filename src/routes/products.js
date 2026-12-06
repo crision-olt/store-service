@@ -3,8 +3,19 @@ const router = express.Router();
 const Product = require('../models/Product');
 const { authenticateToken } = require('../middleware/auth');
 const { parseListQuery, parseProductInput, parseImageUrl } = require('../utils/product-query');
+const { validateClientOrigin } = require('../utils/catalog-images');
 
 router.use(authenticateToken);
+router.use((req, res, next) => {
+  if (typeof req.body?.imageUrl !== 'string' || !req.get('X-Catalog-Image-Origin')) return next();
+  try {
+    validateClientOrigin(req.get('X-Catalog-Image-Origin'));
+    return next();
+  } catch (error) {
+    console.error('Image service configuration error:', error);
+    return res.status(503).json({ error: 'Image service is not configured' });
+  }
+});
 
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';

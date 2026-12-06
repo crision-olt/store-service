@@ -1,21 +1,39 @@
 const maxImageBytes = 8000000;
 const maxStorageBytes = 1000000000;
-const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/ig;
 
-function publicImageId(imageUrl) {
-  const configured = process.env.CATALOG_IMAGE_PUBLIC_URL;
+function parseOrigin(value, name) {
   let base;
   try {
-    base = new URL(configured);
+    base = new URL(value);
   } catch {
-    throw new Error('CATALOG_IMAGE_PUBLIC_URL must be an absolute HTTP(S) URL');
+    throw new Error(`${name} must contain absolute HTTP(S) URLs`);
   }
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) {
-    throw new Error('CATALOG_IMAGE_PUBLIC_URL must be an absolute HTTP(S) URL without credentials');
+    throw new Error(`${name} must contain HTTP(S) URLs without credentials`);
   }
+  return base.origin;
+}
+
+function publicImageOrigins() {
+  const primary = parseOrigin(process.env.CATALOG_IMAGE_PUBLIC_URL, 'CATALOG_IMAGE_PUBLIC_URL');
+  const aliases = process.env.CATALOG_IMAGE_PUBLIC_ALIASES;
+  return new Set([
+    primary,
+    ...(aliases ? aliases.split(',').map(value => parseOrigin(value.trim(), 'CATALOG_IMAGE_PUBLIC_ALIASES')) : []),
+  ]);
+}
+
+function validateClientOrigin(origin) {
+  const [configuredOrigin] = publicImageOrigins();
+  if (origin && origin !== configuredOrigin) {
+    throw new Error('Frontend image service origin does not match CATALOG_IMAGE_PUBLIC_URL');
+  }
+}
+
+function publicImageId(imageUrl, origins = publicImageOrigins()) {
   if (!imageUrl) return null;
   const url = new URL(imageUrl);
-  if (url.origin !== base.origin) return null;
+  if (!origins.has(url.origin)) return null;
   let pathname;
   try {
     pathname = decodeURIComponent(url.pathname);
@@ -47,10 +65,11 @@ async function reclaimImages(client, requiredBytes) {
     UNION ALL SELECT image_url FROM categories WHERE image_url IS NOT NULL
     UNION ALL SELECT image_url FROM subcategories WHERE image_url IS NOT NULL
   `);
+  const origins = publicImageOrigins();
   const referenced = new Set();
   for (const { image_url: value } of references.rows) {
-    const decoded = value.replace(/%([0-9a-f]{2})/ig, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-    for (const id of `${value} ${decoded}`.match(uuidPattern) || []) referenced.add(id.toLowerCase());
+    const id = publicImageId(value, origins);
+    if (id) referenced.add(id.toLowerCase());
   }
   const images = await client.query('SELECT id, octet_length(content) AS size FROM catalog_images ORDER BY created_at, id');
   const ids = [];
@@ -67,4 +86,4 @@ async function reclaimImages(client, requiredBytes) {
   await client.query('UPDATE catalog_image_storage SET used_bytes = used_bytes - $1 WHERE singleton = true', [freed]);
 }
 
-module.exports = { maxImageBytes, maxStorageBytes, publicImageId, lockAndValidateImage, reclaimImages };
+module.exports = { maxImageBytes, maxStorageBytes, validateClientOrigin, publicImageId, lockAndValidateImage, reclaimImages };
