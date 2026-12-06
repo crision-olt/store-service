@@ -9,9 +9,10 @@ const { PGlite } = require('@electric-sql/pglite');
 
 test('edits products through the API and leaves rejected updates unchanged', async (t) => {
   process.env.JWT_SECRET = 'test-secret';
+  process.env.CATALOG_IMAGE_PUBLIC_URL = 'https://service.example.test';
   const db = new PGlite();
   t.after(() => db.close());
-  for (const file of ['init.sql', 'products.sql', 'allergens.sql', 'product-allergens.sql', 'product-allergens.sql']) {
+  for (const file of ['init.sql', 'products.sql', 'catalog-image-uploads.sql', 'allergens.sql', 'product-allergens.sql', 'product-allergens.sql']) {
     await db.exec(await readFile(join(__dirname, '../sql', file), 'utf8'));
   }
   await db.exec(`

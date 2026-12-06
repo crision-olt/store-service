@@ -3,11 +3,11 @@ const { randomUUID } = require('node:crypto');
 const sharp = require('sharp');
 const pool = require('../config/database');
 const { authenticateToken } = require('../middleware/auth');
+const { maxImageBytes, maxStorageBytes, publicImageId, reclaimImages } = require('../utils/catalog-images');
 
 const router = express.Router();
 const types = ['image/jpeg', 'image/png', 'image/webp'];
 const formats = new Set(['jpeg', 'png', 'webp']);
-const maxStorageBytes = 1000000000;
 const readImage = express.raw({ type: types, limit: '10mb' });
 
 router.post('/', authenticateToken, (req, res, next) => {
@@ -19,6 +19,12 @@ router.post('/', authenticateToken, (req, res, next) => {
 }, async (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) {
     return res.status(400).json({ error: 'A JPEG, PNG, or WebP image is required' });
+  }
+  try {
+    publicImageId(null);
+  } catch (error) {
+    console.error('Image service configuration error:', error);
+    return res.status(503).json({ error: 'Image service is not configured' });
   }
   let content;
   try {
@@ -34,6 +40,9 @@ router.post('/', authenticateToken, (req, res, next) => {
     console.error('Invalid image upload:', error);
     return res.status(400).json({ error: 'Invalid or unsupported image' });
   }
+  if (content.length > maxImageBytes) {
+    return res.status(413).json({ error: 'Processed image exceeds 8 MB' });
+  }
   const id = randomUUID();
   let client;
   let inTransaction = false;
@@ -41,14 +50,16 @@ router.post('/', authenticateToken, (req, res, next) => {
     client = await pool.connect();
     await client.query('BEGIN');
     inTransaction = true;
+    const storage = await client.query('SELECT used_bytes FROM catalog_image_storage WHERE singleton = true FOR UPDATE');
+    if (!storage.rows.length) throw new Error('Image storage counter is missing');
+    const shortfall = Number(storage.rows[0].used_bytes) + content.length - maxStorageBytes;
+    if (shortfall > 0) await reclaimImages(client, shortfall);
     const reservation = await client.query(
       `UPDATE catalog_image_storage SET used_bytes = used_bytes + $1
        WHERE singleton = true AND used_bytes + $1 <= $2 RETURNING used_bytes`,
       [content.length, maxStorageBytes]
     );
     if (!reservation.rows.length) {
-      const current = await client.query('SELECT used_bytes FROM catalog_image_storage WHERE singleton = true');
-      if (!current.rows.length) throw new Error('Image storage counter is missing');
       await client.query('ROLLBACK');
       inTransaction = false;
       return res.status(507).json({ error: 'Image storage is full' });

@@ -34,10 +34,12 @@ test('category image migration preserves names, assignments and edited images on
 test('persists optional category and subcategory images, preserves omitted values and rejects unsafe URLs', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
-  for (const file of ['init', 'products']) {
+  process.env.CATALOG_IMAGE_PUBLIC_URL = 'https://service.example.test';
+  for (const file of ['init', 'products', 'catalog-image-uploads']) {
     await db.exec(await readFile(join(__dirname, `../sql/${file}.sql`), 'utf8'));
   }
   t.mock.method(pool, 'query', db.query.bind(db));
+  t.mock.method(pool, 'connect', async () => ({ query: db.query.bind(db), release() {} }));
   t.mock.method(User, 'isActive', async () => true);
   process.env.JWT_SECRET = 'test-secret';
   const server = app.listen(0, '127.0.0.1');

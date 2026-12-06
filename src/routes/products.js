@@ -32,6 +32,7 @@ router.post('/', async (req, res) => {
     const product = await Product.create(input);
     res.status(201).json(product);
   } catch (err) {
+    if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION) {
       return res.status(409).json({ error: 'A product with this SKU already exists' });
     }
@@ -77,6 +78,7 @@ router.post('/categories', async (req, res) => {
   try {
     res.status(201).json(await Product.createCategory(names.name, names.nameEs, names.imageUrl));
   } catch (err) {
+    if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Category already exists' });
     console.error('Create category error:', err);
     res.status(500).json({ error: 'Failed to create category' });
@@ -94,6 +96,7 @@ router.put('/categories/:id', async (req, res) => {
     if (!category) return res.status(404).json({ error: 'Category not found' });
     res.status(200).json(category);
   } catch (err) {
+    if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Category already exists' });
     console.error('Update category error:', err);
     res.status(500).json({ error: 'Failed to update category' });
@@ -121,6 +124,7 @@ router.post('/subcategories', async (req, res) => {
   try {
     res.status(201).json(await Product.createSubcategory(names.name, names.nameEs, req.body.categoryId, names.imageUrl));
   } catch (err) {
+    if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Subcategory already exists in this category' });
     if (err.code === FOREIGN_KEY_VIOLATION) return res.status(400).json({ error: 'Category does not exist' });
     console.error('Create subcategory error:', err);
@@ -139,6 +143,7 @@ router.put('/subcategories/:id', async (req, res) => {
     if (!subcategory) return res.status(404).json({ error: 'Subcategory not found' });
     res.status(200).json(subcategory);
   } catch (err) {
+    if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Subcategory already exists in this category' });
     console.error('Update subcategory error:', err);
     res.status(500).json({ error: 'Failed to update subcategory' });
@@ -171,6 +176,7 @@ router.put('/:id', async (req, res) => {
     if (!product) return res.status(404).json({ error: 'Product not found' });
     res.status(200).json(product);
   } catch (err) {
+    if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION) {
       return res.status(409).json({ error: 'A product with this SKU already exists' });
     }

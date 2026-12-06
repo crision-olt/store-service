@@ -31,10 +31,12 @@ Centralized authentication microservice for SSO across multiple applications.
 3. **Configure environment:**
    ```bash
    cp .env.example .env
-   # Set STORE_DB_CONNECTION and JWT_SECRET in .env
+   # Set STORE_DB_CONNECTION, JWT_SECRET and CATALOG_IMAGE_PUBLIC_URL in .env
    ```
    `AUTH_FRONTEND_URL` is the browser origin allowed by CORS (local Vite:
    `http://localhost:5173`), not the API URL.
+   `CATALOG_IMAGE_PUBLIC_URL` must be the same public service origin as the
+   frontend's `AUTH_SERVICE_URL`. Keep this origin stable across all instances.
    For multiple service instances, set `REDIS_URL` on every instance to the
    same Redis server. Leave it unset for single-instance local notifications.
 
@@ -159,18 +161,33 @@ In the product, category, or subcategory form, choose **Upload image**. The
 authenticated upload accepts a single JPEG, PNG, or WebP file up to 10 MB.
 The server validates and converts it to WebP, preserving aspect ratio and
 limiting the longest edge to 1600 pixels without enlarging smaller images.
-All uploaded image data shares a 1 GB (1,000,000,000-byte) database limit.
-When the limit is reached, new uploads return HTTP 507; existing images remain
-available. The reservation and image insert share a database transaction.
+Each stored image is limited to 8,000,000 bytes. Images exceeding that limit
+after conversion are rejected. The shared image-content quota is 1,000,000,000
+bytes, enough for at least 120 maximum-sized images plus five temporary uploads.
+PostgreSQL metadata, reclaimed-image records, and backups are not included in
+that quota.
+
+When an upload needs space, the service removes the oldest uploaded images not
+referenced by any product, category, or subcategory. Archived products and
+shared references are included. An unsaved form's upload may also be removed;
+saving it then reports an error and the image must be uploaded again. Public
+URLs for removed images stop working, although browser caches may retain them.
+If referenced images leave insufficient space, uploads return HTTP 507.
+Cleanup, quota accounting, and insertion are transactional. Catalog writes
+through this service coordinate with cleanup; do not write image URLs directly
+to the database or run older service versions concurrently.
+
+Re-run `sql/catalog-image-uploads.sql` before deploying this version. The
+migration preserves existing images and fails if any exceeds 8,000,000 bytes;
+resolve oversized images before retrying rather than deleting them implicitly.
 The returned service URL is saved in the existing `imageUrl` field when the
 form is saved. Images are publicly readable at their unguessable service URLs.
 Existing external URLs are not copied or modified.
 Keep the configured service origin stable: saved image URLs contain that origin.
 
 Uploads are stored as soon as selected, even if the form is later canceled or
-changed. They are not automatically deleted, because URLs may still be in use.
-Include the `catalog_images` table in database backups and monitor its size.
-Also back up `catalog_image_storage`; its counter tracks the stored image bytes.
+changed. Include `catalog_images`, `catalog_image_storage`, and
+`catalog_image_reclaimed` in database backups, and monitor their size.
 
 ### Allergen catalog setup
 
