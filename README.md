@@ -34,6 +34,8 @@ Centralized authentication microservice for SSO across multiple applications.
    ```
    `AUTH_FRONTEND_URL` is the browser origin allowed by CORS (local Vite:
    `http://localhost:5173`), not the API URL.
+   For multiple service instances, set `REDIS_URL` on every instance to the
+   same Redis server. Leave it unset for single-instance local notifications.
 
 4. **Start service:**
    ```bash
@@ -350,19 +352,34 @@ Authenticated clients receive instant sign-out notifications over Server-Sent Ev
 
 1. The client opens `GET /auth/events` with its `token` cookie (`authenticateToken`).
 2. The server responds with `Content-Type: text/event-stream`, flushes `: connected`, and registers the stream in memory (`src/utils/sessions.js`), sending `: ping` every 25 seconds.
-3. When an administrator calls `PUT /users/:id/block`, `sessions.closeUser(id)` writes `event: blocked` with `data: {}` to every open stream for that user and closes them.
+3. When an administrator calls `PUT /users/:id/block`, the service writes `event: blocked` with `data: {}` to every open stream for that user and closes them.
 
 | Requirement | Detail |
 |-------------|--------|
 | Authentication | Valid `token` cookie (`httpOnly`, `SameSite=Lax`); unauthenticated or blocked users receive `401`. |
 | Reverse proxies | Must not buffer or close idle SSE streams (`X-Accel-Buffering: no` is set on the response). |
-| Scaling | Open streams are stored in an in-memory `Map` per service instance; with multiple instances, blocked users still get `401` on their next request. |
+| Scaling | Open streams remain in memory per instance. Set `REDIS_URL` on every instance to distribute notifications using Redis Pub/Sub. |
 
 Ordering uses `GET /ordering/events` with the same authentication and heartbeat.
 After a committed order addition, reduction, payment or closure, the service
 sends `ordering-changed`; clients reload active sessions on each event and
-reconnection. Streams and notifications are local to one service instance, so
-multiple instances need a shared event broker for cross-instance updates.
+reconnection. Without `REDIS_URL`, notifications are local to one service instance.
+When Redis is configured, the service waits for its publisher and subscriber before
+listening. Redis Pub/Sub is best effort: notifications can be missed during a
+disconnect or after a database commit if publishing fails. Failures are logged;
+local notifications still work, and blocked users are rejected on their next API
+request. Protect Redis with appropriate network access, credentials, and TLS.
+Instances sharing the `store:session-events` channel must belong to the same
+deployment; Redis Pub/Sub channels are not isolated by database number.
+
+#### Public connection status
+
+`GET /health/status` reports the service, database, and Redis as `up` or `down`;
+Redis is `not-configured` when `REDIS_URL` is absent. The database check runs
+`SELECT 1`; it does not verify schema or migrations. Redis is checked with a
+Pub/Sub round trip on the session-events channel. Results are shared for five
+seconds to limit repeated probes, and responses are not cached by browsers.
+The existing `GET /health` remains a service-only liveness check.
 
 Protection (returns `409`): the `user` role (used by registration) cannot be renamed
 or deleted. Unknown IDs return `404`.

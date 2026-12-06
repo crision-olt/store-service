@@ -3,6 +3,7 @@ const { authenticateToken } = require('../middleware/auth');
 const { AccessError } = require('../utils/access-error');
 const TableOrder = require('../models/TableOrder');
 const sessions = require('../utils/sessions');
+const sessionEvents = require('../utils/session-events');
 
 const router = express.Router();
 router.use(authenticateToken);
@@ -56,18 +57,18 @@ router.post('/tables/:number/items', route(async (req, res) => {
     return res.status(400).json({ error: 'Select a product and a quantity between 1 and 999' });
   }
   const saved = await TableOrder.add(Number(req.params.number), req.body, req.userId);
-  sessions.broadcast('ordering-changed');
+  sessionEvents.orderingChanged();
   res.status(201).json(saved);
 }));
 router.post('/tables/:number/items/:id/decrease', route(async (req, res) => {
   if (!pathId(req.params.id)) return res.status(400).json({ error: 'Invalid order item id' });
   const saved = await TableOrder.decrease(Number(req.params.number), Number(req.params.id), req.body, req.userId);
-  sessions.broadcast('ordering-changed');
+  sessionEvents.orderingChanged();
   res.json(saved);
 }));
 router.post('/tables/:number/close', route(async (req, res) => {
   const saved = await TableOrder.close(Number(req.params.number), req.body);
-  sessions.broadcast('ordering-changed');
+  sessionEvents.orderingChanged();
   res.json(saved);
 }));
 router.post('/tables/:number/payments', route(async (req, res) => {
@@ -80,7 +81,7 @@ router.post('/tables/:number/payments', route(async (req, res) => {
     return res.status(400).json({ error: 'Invalid payment method or split selection' });
   }
   const saved = await TableOrder.pay(Number(req.params.number), req.body, req.userId);
-  sessions.broadcast('ordering-changed');
+  sessionEvents.orderingChanged();
   res.status(201).json(saved);
 }));
 

@@ -17,6 +17,7 @@ app.use(bodyParser.json());
 app.get('/health', (req, res) => {
   res.json({ status: 'Auth Service running' });
 });
+app.use('/health', require('./routes/health'));
 
 app.use('/auth', require('./routes/auth'));
 app.use('/products', require('./routes/products'));

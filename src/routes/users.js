@@ -3,7 +3,7 @@ const User = require('../models/User');
 const { authenticateToken } = require('../middleware/auth');
 const { parseId, parseUserInput } = require('../utils/access-input');
 const { AccessError } = require('../utils/access-error');
-const sessions = require('../utils/sessions');
+const sessionEvents = require('../utils/session-events');
 
 const router = express.Router();
 router.use(authenticateToken);
@@ -52,7 +52,7 @@ router.put('/:id/block', async (req, res) => {
   if (id === req.userId) return res.status(409).json({ error: 'You cannot block your own account' });
   try {
     const user = await User.setBlocked(id, true);
-    sessions.closeUser(id);
+    sessionEvents.userBlocked(id);
     res.status(200).json(user);
   } catch (err) {
     handleError(res, err, 'Block user');

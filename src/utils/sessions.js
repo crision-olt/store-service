@@ -19,8 +19,13 @@ const add = (userId, res, { ordering = false } = {}) => {
 
 const closeUser = (userId) => {
   for (const res of [...(streams.get(userId) ?? [])]) {
-    res.write('event: blocked\ndata: {}\n\n');
-    res.end();
+    try {
+      res.write('event: blocked\ndata: {}\n\n');
+      res.end();
+    } catch (error) {
+      console.error('Failed to close blocked user session:', error);
+      res.destroy();
+    }
   }
 };
 
