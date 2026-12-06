@@ -17,6 +17,7 @@ CREATE TABLE role_permissions (
 );
 
 INSERT INTO roles (name) VALUES ('admin');
+INSERT INTO roles (name) VALUES ('user');
 INSERT INTO permissions (name) VALUES
   ('products:read'),
   ('products:create'),

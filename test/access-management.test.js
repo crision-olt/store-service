@@ -12,8 +12,10 @@ test('manages roles, permissions and user roles', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(await readFile(join(__dirname, '../sql/init.sql'), 'utf8'));
+  const staffMigration = await readFile(join(__dirname, '../sql/staff-registration.sql'), 'utf8');
+  await db.exec(staffMigration);
+  await db.exec(staffMigration);
   await db.exec(`
-    INSERT INTO roles (name) VALUES ('user');
     INSERT INTO users (email, password, role_id) VALUES
       ('admin@example.com', 'x', (SELECT id FROM roles WHERE name = 'admin')),
       ('member@example.com', 'x', (SELECT id FROM roles WHERE name = 'user'));
@@ -47,6 +49,21 @@ test('manages roles, permissions and user roles', async (t) => {
     return { status: response.status, body: response.status === 204 ? null : await response.json() };
   };
 
+  assert.equal((await call('GET', '/users', undefined, 2)).status, 403);
+  assert.equal((await call('POST', '/users', { email: 'unsafe@example.test', password: 'secret-pass', roleId: 1 }, 2)).status, 403);
+  assert.equal((await call('POST', '/roles', { name: 'unsafe', permissionIds: [] }, 2)).status, 403);
+  assert.equal((await call('POST', '/permissions', { name: 'unsafe' }, 2)).status, 403);
+  assert.equal((await call('PUT', '/users/2', { email: 'member@example.com', roleId: 1 }, 2)).status, 403);
+  assert.equal((await call('PUT', '/roles/2', { name: 'unsafe', permissionIds: [] }, 2)).status, 403);
+  assert.equal((await call('DELETE', '/permissions/1', undefined, 2)).status, 403);
+  assert.equal((await call('GET', '/roles', undefined, 2)).status, 200);
+  assert.equal((await call('PUT', '/users/1', { email: 'admin@example.com', roleId: 2 })).status, 409);
+  assert.equal((await call('PUT', '/users/2', { email: 'member@example.com', roleId: 1 })).status, 200);
+  assert.equal((await call('PUT', '/users/1/block', undefined, 2)).status, 200);
+  assert.equal((await call('PUT', '/users/2', { email: 'member@example.com', roleId: 2 }, 2)).status, 409);
+  assert.equal((await call('DELETE', '/users/1/block', undefined, 2)).status, 200);
+  assert.equal((await call('PUT', '/users/2', { email: 'member@example.com', roleId: 2 })).status, 200);
+
   const read = (await call('POST', '/permissions', { name: 'reports:read' })).body;
   const write = (await call('POST', '/permissions', { name: 'reports:write' })).body;
   const role = (await call('POST', '/roles', { name: 'reader', permissionIds: [read.id] })).body;
@@ -66,6 +83,8 @@ test('manages roles, permissions and user roles', async (t) => {
   assert.equal((await call('PUT', `/roles/${role.id}`, { name: 'viewer', permissionIds: [999] })).status, 400);
   assert.equal((await call('PUT', '/roles/999', { name: 'x', permissionIds: [] })).status, 404);
   assert.equal((await call('PUT', '/roles/2', { name: 'guest', permissionIds: [] })).status, 409);
+  assert.equal((await call('PUT', '/roles/1', { name: 'former-admin', permissionIds: [] })).status, 409);
+  assert.equal((await call('DELETE', '/roles/1')).status, 409);
 
   const bare = ({ created_at, firstName, lastName, color, ...user }) => { assert.ok(created_at); return user; };
   assert.deepEqual((await call('GET', '/users')).body.map(bare), [
@@ -125,7 +144,8 @@ test('manages roles, permissions and user roles', async (t) => {
 
   response = await call('DELETE', '/users/3/block');
   assert.equal(response.body.blocked, false);
-  assert.equal((await call('GET', '/users', undefined, 3)).status, 200);
+  assert.equal((await call('GET', '/users', undefined, 3)).status, 403);
+  assert.equal((await call('GET', '/roles', undefined, 3)).status, 200);
   assert.equal((await login('New@Example.com', 'secret-pass')).status, 200);
   assert.equal((await call('DELETE', '/users/999/block')).status, 404);
 
@@ -137,11 +157,20 @@ test('manages roles, permissions and user roles', async (t) => {
   assert.equal((await call('DELETE', `/roles/${role.id}`)).status, 404);
 
   await t.test('registers a name with empty surname and black, then edits the profile safely', async () => {
+    const newRegistration = await fetch(`${url}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'pending@example.test', password: 'secret-pass', firstName: 'Pat' })
+    });
+    assert.equal(newRegistration.status, 201);
+    assert.equal(newRegistration.headers.get('set-cookie'), null);
+    assert.equal((await login('pending@example.test', 'secret-pass')).status, 403);
     const registered = await call('POST', '/auth/register', {
       email: 'profile@example.test', password: 'secret-pass', firstName: '  Alex  ',
       lastName: 'Not used at registration', color: '#476b9e',
     });
     assert.equal(registered.status, 201);
+    assert.equal(registered.body.pendingApproval, true);
     const id = registered.body.id;
     const profile = async () => (await call('GET', '/users')).body.find((user) => user.id === id);
     assert.deepEqual(
@@ -174,6 +203,9 @@ test('manages roles, permissions and user roles', async (t) => {
       assert.equal(legacy.status, 201);
       assert.equal((await call('GET', '/users')).body.find((user) => user.id === legacy.body.id).firstName, firstName);
     }
+    assert.equal((await login('profile@example.test', 'secret-pass')).status, 403);
+    assert.equal((await call('DELETE', `/users/${id}/block`, undefined, 2)).status, 403);
+    assert.equal((await call('DELETE', `/users/${id}/block`)).status, 200);
     assert.equal((await login('profile@example.test', 'secret-pass')).status, 200);
     const created = await call('POST', '/users', {
       email: 'created-profile@example.test', password: 'secret-pass', roleId: 2,

@@ -31,20 +31,11 @@ router.post('/register', async (req, res) => {
 
     // Create user
     const user = await User.create(email, password, profile.firstName);
-    const token = generateToken(user.id);
-
-    // Set httpOnly cookie
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-    });
-
     res.status(201).json({
       id: user.id,
       email: user.email,
-      created_at: user.created_at
+      created_at: user.created_at,
+      pendingApproval: true
     });
   } catch (err) {
     console.error('Register error:', err);

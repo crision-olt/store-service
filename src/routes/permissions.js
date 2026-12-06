@@ -1,13 +1,13 @@
 const express = require('express');
 const Permission = require('../models/Permission');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const { parseName, parseId } = require('../utils/access-input');
 const { AccessError } = require('../utils/access-error');
 
 const router = express.Router();
 router.use(authenticateToken);
 
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   const { name, error } = parseName(req.body);
   if (error) return res.status(400).json({ error });
   try {
@@ -36,7 +36,7 @@ const handleError = (res, err, label, duplicate) => {
   res.status(500).json({ error: `Failed to ${label.toLowerCase()}` });
 };
 
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
   const { name, error } = parseName(req.body);
@@ -48,7 +48,7 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
   try {

@@ -2,6 +2,34 @@
 
 Centralized authentication microservice for SSO across multiple applications.
 
+## Frontend and service coverage
+
+The companion `store-frontend` README describes the browser workflows. Keep both
+READMEs current when either application changes, including differences between
+service capabilities and user-facing flows.
+
+This is a source-level comparison of the whole application, not a runtime
+integration guarantee. A missing screen does not necessarily mean a feature
+needs one.
+
+| Area | Frontend | Service and differences |
+| --- | --- | --- |
+| Staff authentication | Registration, sign-in, sign-out and blocked-session handling. | Staff sessions and administrator approval for new registrations. |
+| Users and access | User management, roles and permission definitions. | Administrator-only user management and role/permission changes; permission definitions are not general action enforcement. |
+| Products and categories | Search, filtering, create, edit, archive, category and subcategory management. | Paginated product and category APIs. `GET /products/:id` is not used by the frontend. Neither side provides product restore. |
+| Catalog images | Upload and edit product, category and subcategory images. | Validates, stores and serves uploads; also accepts external image URLs. |
+| Allergens | Read-only allergen reference and product assignments. | Allergen catalog and product-allergen storage. |
+| Menus and promotions | Create/edit definitions and preview prices. | Stores definitions; neither side applies them to table orders. |
+| Invoice discounts | Create/edit definitions and eligible roles. | Stores definitions; neither side applies them to invoices. |
+| Tables, zones and maps | Configure tables and zones; place and edit zone-map elements. | Stores table, zone and map configuration and validates changes. |
+| Staff ordering | Select staff, add/decrease items, close tables and review invoices. | Stores audited orders and receipts; `GET /ordering/invoices/:id` is not used by the frontend, which uses the invoice list. |
+| Payments | Payment transport and a mutation hook exist, but the ordering screen has no payment controls. | Records full, equal-split and itemized payments; no payment-provider integration. |
+| Customer ordering | Public menu, Google sign-in, PIN access, requests, order/payment totals and reviews. | Separate customer sessions, table access, requests, reviews and abuse limits. |
+| Customer moderation | Staff approve/reject requests, reset PINs, view reviews and block/unblock customers. | Provides those operations. `GET /ordering/tables/:number/requests` is unused by the frontend, which uses the aggregate inbox. |
+| Excel export | Exports the filtered product-table snapshot. | Generates XLSX from submitted rows; it does not independently query the product catalog for this export. |
+| Service status and events | Displays connection status and responds to staff session and ordering events. | Exposes status and event streams; the simpler `GET /health` liveness endpoint is for infrastructure, not the status UI. |
+| Browser presentation | Fullscreen maps, language preference, table virtualization and other interaction state. | These are client-side capabilities rather than missing service endpoints. |
+
 ## Setup
 
 1. **Install dependencies:**
@@ -26,12 +54,14 @@ Centralized authentication microservice for SSO across multiple applications.
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-close.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-item-adjustments.sql
+   psql -v ON_ERROR_STOP=1 auth_sso -f sql/customer-accounts.sql
+   psql -v ON_ERROR_STOP=1 auth_sso -f sql/customer-visits.sql
    ```
 
 3. **Configure environment:**
    ```bash
    cp .env.example .env
-   # Set STORE_DB_CONNECTION, JWT_SECRET and CATALOG_IMAGE_PUBLIC_URL in .env
+   # Set STORE_DB_CONNECTION, JWT_SECRET, CUSTOMER_VISIT_SECRET, GOOGLE_CLIENT_ID and CATALOG_IMAGE_PUBLIC_URL in .env
    ```
    `AUTH_FRONTEND_URL` is the browser origin allowed by CORS (local Vite:
    `http://localhost:5173`), not the API URL.
@@ -104,6 +134,22 @@ Supported colors are `#000000`, `#475569`, `#476b9e`, `#357478`, `#4d7257`,
 Staff listings include the same profile fields. New additions and payments save
 the current full name in their immutable `staffName` snapshot; old invoice
 attribution is never backfilled or rewritten.
+
+### Staff registration and approval
+
+For existing databases, run the repeatable migration before deploying:
+
+```bash
+psql -v ON_ERROR_STOP=1 auth_sso -f sql/staff-registration.sql
+```
+
+New staff registrations start blocked and receive no session. An administrator
+approves a registration by unblocking it in Users. Existing accounts retain
+their current status. Only administrators can manage staff accounts or change
+roles and permissions. If an older database no longer has an `admin` role or
+active administrator, the migration restores the role but does not grant it to
+any account. A database administrator must bootstrap a trusted administrator as
+described below.
 
 ### Bilingual catalog names
 
@@ -268,6 +314,39 @@ Then run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/ordering-item-adjustments.sql`
 before deploying quantity reductions. This repeatable migration preserves existing
 order lines and records who removed each unit, including fully removed lines.
 
+For customer ordering, first run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/customer-accounts.sql`,
+then run `psql -v ON_ERROR_STOP=1 auth_sso -f sql/customer-visits.sql`.
+Configure `GOOGLE_CLIENT_ID` with the Google OAuth web client ID; use the same
+ID as the frontend and register the frontend origin with Google.
+Set `CUSTOMER_VISIT_SECRET` to a separate, persistent random secret of at least
+32 bytes, for example one generated with `openssl rand -hex 32`. Keep it out of
+source control. Changing it prevents active PINs from being verified; staff must
+reset them. Reapplying the migration upgrades existing customer visits: old
+visit codes and device access stop working after the upgrade, and customers
+must sign in and enter the current table PIN again.
+
+The permanent table QR opens the public menu. To access a table and order,
+customers sign in with Google using a separate customer account. The first customer chooses a
+six-digit PIN to open the table and shares it with the other guests. Staff
+cannot view the PIN; on request, they can reset it, signing out all customers.
+The next customer must choose a different PIN. Closing the table clears the PIN
+and invalidates customer access. Customers can request items and view the
+table's order and payment totals after entering the PIN. Staff must verify that
+the guest is at the table and approve each request before it becomes an order
+item. Product and restaurant reviews require an approved request from the same
+browser; staff can view recent reviews in the ordering screen.
+
+Staff can block and unblock customer accounts from the customer requests panel;
+blocking prevents table access and new requests, but does not automatically
+change requests already awaiting a decision. A browser can join only one open
+table and can submit at most 10 item requests in five minutes. These limits
+use a browser identifier, so clearing storage or changing browsers bypasses
+them. Google sign-in does not guarantee phone verification or physical presence.
+The QR link does not prove physical presence. PINs and browser access can still
+be shared during an active visit. A signed-out browser retains its review eligibility
+after signing back into the same customer account and entering the new PIN. Equal-split
+payments cannot necessarily be attributed to individual items.
+
 All `/ordering` endpoints require the existing authenticated session:
 
 | Endpoint | Purpose |
@@ -281,6 +360,31 @@ All `/ordering` endpoints require the existing authenticated session:
 | `POST /ordering/tables/:number/close` | Close an order and save its invoice without recording a payment |
 | `GET /ordering/invoices` | Latest 50 closed sessions; use `?before=<last-id>` for older invoices |
 | `GET /ordering/invoices/:id` | A complete historical receipt |
+| `POST /ordering/tables/:number/visit/reset` | Reset the customer PIN and revoke visit access |
+| `GET /ordering/customer-requests` | List pending requests across tables |
+| `GET /ordering/tables/:number/requests` | List pending requests for one table |
+| `POST /ordering/tables/:number/requests/:id/approve` | Approve a request and add it to the order |
+| `POST /ordering/tables/:number/requests/:id/reject` | Reject a request |
+| `GET /ordering/customer-reviews` | List recent customer reviews |
+| `GET /ordering/customers` | List customer accounts |
+| `PUT /ordering/customers/:id/block` | Block a customer account |
+| `DELETE /ordering/customers/:id/block` | Unblock a customer account |
+
+Customer endpoints are separate from staff authentication. Table routes require
+a customer session; all except `/access` also require a table access token.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /customer/menu` | Public product menu |
+| `POST /customer/auth/google` | Verify a Google credential and start a customer session |
+| `GET /customer/auth/me` | Read the current customer session |
+| `POST /customer/auth/logout` | End the current customer session |
+| `POST /customer/tables/:number/access` | Enter or set a PIN and obtain table access |
+| `GET /customer/tables/:number/session` | View the table order and totals |
+| `GET /customer/tables/:number/requests` | View the table's requests |
+| `POST /customer/tables/:number/requests` | Request an item for staff approval |
+| `GET /customer/tables/:number/reviews/eligibility` | Check review eligibility |
+| `POST /customer/tables/:number/reviews` | Submit a product or restaurant review |
 
 Item additions accept `{ "staffId": 2, "productId": 1, "quantity": 1,
 "sessionId": null, "version": 0 }` for an empty table. The first addition opens
@@ -374,12 +478,13 @@ To bootstrap administration (the first admin; later changes go through `PUT /use
 a trusted registered account using a controlled database connection. For example:
 
 ```sql
-UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'admin')
+UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'admin'), blocked_at = NULL
 WHERE email = 'trusted-admin@example.com';
 ```
 
-The following endpoints require a valid JWT cookie. No role or permission is checked:
-any authenticated user can call them.
+The following endpoints require a valid JWT cookie. Only administrators may
+manage users or modify roles and permissions. Any active staff member can read
+roles and permissions.
 
 - `POST /permissions` - Create a permission with `{ "name": "products:read" }`; returns `{ id, name }`.
 - `GET /permissions` - List permissions as `{ id, name }` objects.
@@ -439,8 +544,9 @@ Results are shared for five seconds to limit repeated probes, and responses are
 not cached by browsers. The existing `GET /health` remains a service-only
 liveness check.
 
-Protection (returns `409`): the `user` role (used by registration) cannot be renamed
-or deleted. Unknown IDs return `404`.
+Protection (returns `409`): the `user` and `admin` roles cannot be renamed or
+deleted, and the last active administrator cannot be blocked or demoted.
+Unknown IDs return `404`.
 
 Duplicate names return `409`; invalid input or nonexistent permission or role IDs return `400`.
 An unauthenticated request returns `401`. Look up permission IDs before assigning them.
@@ -458,8 +564,8 @@ An unauthenticated request returns `401`. Look up permission IDs before assignin
   - `sortBy` - `id`, `name`, `sku`, `category`, `subcategory`, `price` or `created_at` (default `created_at`)
   - `sortOrder` - `asc` or `desc` (default `desc`)
   - `page` (default `1`), `pageSize` (default `10`, max `100`)
-- Product lists are not paged in the frontend because restaurants are expected to
-  have no more than 100 products. The API still supports pagination.
+- Product lists are not paged in the frontend. The frontend requests all matching
+  API pages for the product table and full-result export.
 - Products include `nameEs`, `categoryId`, `categoryName`, `categoryNameEs`, `subcategoryId`, `subcategoryName` and `subcategoryNameEs`; Spanish names may be `null` on records created before bilingual naming was introduced, and subcategory fields may be `null`.
 - Product responses also include `allergenIds`. On create or edit, send an array of
   IDs from `GET /allergens`. On edit, `[]` clears the assignments; omitting the
@@ -506,8 +612,8 @@ must contain at least one distinct existing role ID. `kind` is `percentage`
 0); both amounts accept up to two decimals.
 
 These definitions are invoice-wide, independent of the products on an invoice.
-The current service does not yet have an invoice or discount-redemption endpoint,
-so it stores the discount and eligible roles but does not apply it to an invoice.
+The service provides invoice endpoints but no discount-redemption endpoint, so it
+stores the discount and eligible roles without applying them to an invoice.
 Deleting a role removes its discount assignment; discounts must keep at least one
 eligible role when created or updated.
 

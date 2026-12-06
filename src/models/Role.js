@@ -2,7 +2,7 @@ const pool = require('../config/database');
 const { AccessError } = require('../utils/access-error');
 const { withAccessTransaction } = require('../utils/transaction');
 
-const PROTECTED_ROLE = 'user';
+const PROTECTED_ROLES = new Set(['user', 'admin']);
 
 const selectRoles = (client, id) => client.query(
   `SELECT r.id, r.name,
@@ -53,8 +53,8 @@ class Role {
   static async update(id, name, permissionIds) {
     return withAccessTransaction(async (client) => {
       const role = await findLockedRole(client, id);
-      if (role.name === PROTECTED_ROLE && name !== PROTECTED_ROLE) {
-        throw new AccessError(409, `The ${PROTECTED_ROLE} role cannot be renamed`);
+      if (PROTECTED_ROLES.has(role.name) && name !== role.name) {
+        throw new AccessError(409, `The ${role.name} role cannot be renamed`);
       }
       await client.query('UPDATE roles SET name = $2 WHERE id = $1', [id, name]);
       await client.query('DELETE FROM role_permissions WHERE role_id = $1', [id]);
@@ -70,7 +70,7 @@ class Role {
   static async remove(id) {
     return withAccessTransaction(async (client) => {
       const role = await findLockedRole(client, id);
-      if (role.name === PROTECTED_ROLE) throw new AccessError(409, `The ${PROTECTED_ROLE} role cannot be deleted`);
+      if (PROTECTED_ROLES.has(role.name)) throw new AccessError(409, `The ${role.name} role cannot be deleted`);
       await client.query('DELETE FROM role_permissions WHERE role_id = $1', [id]);
       await client.query('DELETE FROM roles WHERE id = $1', [id]);
     });

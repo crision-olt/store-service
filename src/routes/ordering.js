@@ -2,6 +2,7 @@ const express = require('express');
 const { authenticateToken } = require('../middleware/auth');
 const { AccessError } = require('../utils/access-error');
 const TableOrder = require('../models/TableOrder');
+const CustomerAuth = require('../models/CustomerAuth');
 const sessions = require('../utils/sessions');
 const sessionEvents = require('../utils/session-events');
 
@@ -40,6 +41,78 @@ router.get('/invoices', route(async (req, res) => {
 router.get('/invoices/:id', route(async (req, res) => {
   if (!pathId(req.params.id)) return res.status(400).json({ error: 'Invalid invoice id' });
   res.json(await TableOrder.invoice(Number(req.params.id)));
+}));
+
+router.post('/tables/:number/visit/reset', route(async (req, res) => {
+  if (!pathId(req.params.number) || Number(req.params.number) > 50 || !isId(req.body?.staffId)) {
+    return res.status(400).json({ error: 'Invalid table or staff' });
+  }
+  const number = Number(req.params.number);
+  const result = await TableOrder.resetCustomerVisit(number, req.body.staffId);
+  sessionEvents.orderingChanged();
+  res.set('Cache-Control', 'no-store');
+  res.json(result);
+}));
+
+router.get('/customer-reviews', route(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await TableOrder.customerReviews());
+}));
+
+router.get('/customer-requests', route(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await TableOrder.customerRequests(null));
+}));
+
+router.get('/customers', route(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await CustomerAuth.list());
+}));
+
+router.put('/customers/:id/block', route(async (req, res) => {
+  if (!pathId(req.params.id)) throw new AccessError(400, 'Invalid customer id');
+  const customer = await CustomerAuth.setBlocked(Number(req.params.id), true);
+  sessionEvents.orderingChanged();
+  res.json(customer);
+}));
+
+router.delete('/customers/:id/block', route(async (req, res) => {
+  if (!pathId(req.params.id)) throw new AccessError(400, 'Invalid customer id');
+  const customer = await CustomerAuth.setBlocked(Number(req.params.id), false);
+  sessionEvents.orderingChanged();
+  res.json(customer);
+}));
+
+router.get('/tables/:number/requests', route(async (req, res) => {
+  if (!pathId(req.params.number) || Number(req.params.number) > 50) {
+    return res.status(400).json({ error: 'Invalid table' });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json(await TableOrder.customerRequests(Number(req.params.number)));
+}));
+
+router.post('/tables/:number/requests/:id/approve', route(async (req, res) => {
+  if (!pathId(req.params.number) || Number(req.params.number) > 50 ||
+      !pathId(req.params.id) || !isId(req.body?.staffId)) {
+    return res.status(400).json({ error: 'Invalid table, request or staff' });
+  }
+  const saved = await TableOrder.decideCustomerRequest(
+    Number(req.params.number), Number(req.params.id), req.body.staffId, req.userId, 'approved',
+  );
+  sessionEvents.orderingChanged();
+  res.json(saved);
+}));
+
+router.post('/tables/:number/requests/:id/reject', route(async (req, res) => {
+  if (!pathId(req.params.number) || Number(req.params.number) > 50 ||
+      !pathId(req.params.id) || !isId(req.body?.staffId)) {
+    return res.status(400).json({ error: 'Invalid table, request or staff' });
+  }
+  const saved = await TableOrder.decideCustomerRequest(
+    Number(req.params.number), Number(req.params.id), req.body.staffId, req.userId, 'rejected',
+  );
+  sessionEvents.orderingChanged();
+  res.json(saved);
 }));
 
 router.use('/tables/:number', (req, res, next) => {

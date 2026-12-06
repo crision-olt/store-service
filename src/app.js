@@ -27,6 +27,7 @@ app.use('/offers', require('./routes/offers'));
 app.use('/discounts', require('./routes/discounts'));
 app.use('/tables', require('./routes/tables'));
 app.use('/ordering', require('./routes/ordering'));
+app.use('/customer', require('./routes/customer'));
 app.use('/zones', require('./routes/zones'));
 app.use('/roles', require('./routes/roles'));
 app.use('/permissions', require('./routes/permissions'));

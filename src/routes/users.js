@@ -1,12 +1,12 @@
 const express = require('express');
 const User = require('../models/User');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const { parseId, parseUserInput } = require('../utils/access-input');
 const { AccessError } = require('../utils/access-error');
 const sessionEvents = require('../utils/session-events');
 
 const router = express.Router();
-router.use(authenticateToken);
+router.use(authenticateToken, requireAdmin);
 
 const handleError = (res, err, label) => {
   if (err instanceof AccessError) return res.status(err.status).json({ error: err.message });

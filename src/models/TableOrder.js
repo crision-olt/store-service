@@ -1,5 +1,7 @@
 const pool = require('../config/database');
 const { AccessError } = require('../utils/access-error');
+const { randomBytes } = require('node:crypto');
+const { withTransaction: transaction } = require('../utils/transaction');
 
 async function loadSessions(client, condition, parameters = []) {
   const { rows } = await client.query(`
@@ -44,21 +46,6 @@ async function loadSessions(client, condition, parameters = []) {
   });
 }
 
-async function transaction(work) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 async function lockTable(client, number, input) {
   // Additions, payments and closure share this lock, including the first order.
   const table = await client.query('SELECT number FROM restaurant_tables WHERE number = $1 FOR UPDATE', [number]);
@@ -79,7 +66,229 @@ async function loadStaff(client, id) {
   return rows[0];
 }
 
+async function addItem(client, number, input, authenticatedUserId, currentSession) {
+  let session = currentSession;
+  const staff = await loadStaff(client, input.staffId);
+  const { rows } = await client.query(`
+    SELECT id, name, name_es, (price * 100)::bigint AS cents FROM products
+    WHERE id = $1 AND archived_at IS NULL FOR SHARE
+  `, [input.productId]);
+  const product = rows[0];
+  if (!product) throw new AccessError(404, 'Available product not found');
+  if (input.expectedUnitPriceCents !== undefined &&
+      Number(product.cents) !== Number(input.expectedUnitPriceCents)) {
+    throw new AccessError(409, 'Product price changed since this request was placed');
+  }
+  if (!session) {
+    const created = await client.query(`
+      INSERT INTO table_sessions (table_number, table_name, active_table_number)
+      VALUES ($1, $2, $1) RETURNING id
+    `, [number, `Table ${number}`]);
+    session = { id: created.rows[0].id, totalCents: 0 };
+  } else {
+    await client.query(`
+      UPDATE table_sessions SET version = version + 1,
+        equal_parts = NULL, equal_parts_paid = 0, equal_total_cents = NULL WHERE id = $1
+    `, [session.id]);
+  }
+  if (!Number.isSafeInteger(session.totalCents + Number(product.cents) * input.quantity)) {
+    throw new AccessError(400, 'The order total is too large');
+  }
+  await client.query(`
+    INSERT INTO table_order_items (session_id, product_id, name, name_es, unit_price_cents,
+      quantity, staff_id, staff_name, authenticated_user_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  `, [session.id, product.id, product.name, product.name_es, product.cents,
+    input.quantity, staff.id, staff.name, authenticatedUserId]);
+  return (await loadSessions(client, 'id = $1', [session.id]))[0];
+}
+
 class TableOrder {
+  static resetCustomerVisit(number, staffId) {
+    return transaction(async (client) => {
+      const table = await client.query(
+        'SELECT number FROM restaurant_tables WHERE number = $1 FOR UPDATE', [number],
+      );
+      if (!table.rows[0]) throw new AccessError(404, 'Table not found');
+      await loadStaff(client, staffId);
+      const [session] = await loadSessions(client, 'active_table_number = $1', [number]);
+      if (!session) throw new AccessError(404, 'No customer visit is open for this table');
+      const reset = await client.query(`
+        UPDATE customer_visits SET previous_pin_hash = pin_hash, previous_nonce = nonce,
+          pin_hash = NULL, pin_version = pin_version + 1, nonce = $2
+        WHERE session_id = $1 AND pin_hash IS NOT NULL RETURNING session_id
+      `, [session.id, randomBytes(32).toString('hex')]);
+      if (!reset.rows[0]) throw new AccessError(404, 'No customer PIN is set for this table');
+      await client.query('DELETE FROM customer_visit_attempts WHERE session_id = $1', [session.id]);
+      return { reset: true };
+    });
+  }
+
+  static async activeForTable(number, client = pool) {
+    const [session] = await loadSessions(client, 'active_table_number = $1', [number]);
+    return session;
+  }
+
+  static requestCustomerItem(number, sessionId, deviceHash, input, customerId) {
+    return transaction(async (client) => {
+      const table = await client.query(
+        'SELECT number FROM restaurant_tables WHERE number = $1 FOR UPDATE', [number],
+      );
+      if (!table.rows[0]) throw new AccessError(404, 'Table not found');
+      const customer = await client.query('SELECT id FROM customers WHERE id = $1 AND blocked_at IS NULL FOR SHARE', [customerId]);
+      if (!customer.rows[0]) throw new AccessError(403, 'Customer account blocked');
+      const [session] = await loadSessions(client, 'active_table_number = $1', [number]);
+      if (!session || session.id !== sessionId) throw new AccessError(401, 'Customer access is required');
+      const access = await client.query(`
+        SELECT d.token_hash, d.browser_hash FROM customer_visit_devices d
+        JOIN customer_visits v ON v.session_id = d.session_id
+        WHERE d.token_hash = $1 AND d.session_id = $2 AND d.customer_id = $3
+          AND v.pin_hash IS NOT NULL AND d.pin_version = v.pin_version
+      `, [deviceHash, sessionId, customerId]);
+      if (!access.rows[0]) throw new AccessError(401, 'Customer access is required');
+      await client.query('SELECT pg_advisory_xact_lock(7302, hashtext($1))', [access.rows[0].browser_hash]);
+      const recent = await client.query(`
+        SELECT COUNT(*) AS count FROM customer_order_requests r
+        JOIN customer_visit_devices d ON d.token_hash = r.device_hash
+        WHERE d.browser_hash = $1 AND r.created_at > clock_timestamp() - INTERVAL '5 minutes'
+      `, [access.rows[0].browser_hash]);
+      if (Number(recent.rows[0].count) >= 10) throw new AccessError(429, 'Too many item requests. Try again later.');
+      const { rows } = await client.query(`
+        INSERT INTO customer_order_requests
+          (session_id, device_hash, product_id, name, name_es, unit_price_cents, quantity)
+        SELECT $1, COALESCE(d.identity_hash, d.token_hash), p.id, p.name, p.name_es, (p.price * 100)::bigint, $4
+        FROM customer_visit_devices d
+        JOIN customer_visits v ON v.session_id = d.session_id
+        JOIN products p ON p.id = $3 AND p.archived_at IS NULL
+        WHERE d.token_hash = $2 AND d.session_id = $1
+          AND v.pin_hash IS NOT NULL AND d.pin_version = v.pin_version
+        RETURNING id, product_id AS "productId", name, name_es AS "nameEs",
+          unit_price_cents AS "unitPriceCents", quantity, status, created_at AS "createdAt"
+      `, [sessionId, deviceHash, input.productId, input.quantity]);
+      if (!rows[0]) throw new AccessError(404, 'Available product not found');
+      return { ...rows[0], unitPriceCents: Number(rows[0].unitPriceCents) };
+    });
+  }
+
+  static async customerRequests(number, includeDecided = false, sessionId = null, client = pool) {
+    const { rows } = await client.query(`
+      SELECT r.id, s.table_number AS "tableNumber", r.product_id AS "productId", r.name, r.name_es AS "nameEs",
+        r.unit_price_cents AS "unitPriceCents", r.quantity, r.status, r.created_at AS "createdAt",
+        c.id AS "customerId", c.email AS "customerEmail"
+      FROM customer_order_requests r
+      JOIN table_sessions s ON s.id = r.session_id
+      LEFT JOIN customer_visit_devices d ON d.token_hash = r.device_hash
+      LEFT JOIN customers c ON c.id = d.customer_id
+      WHERE ($1::integer IS NULL OR s.active_table_number = $1) AND s.closed_at IS NULL
+        AND ($2::boolean OR r.status = 'pending') AND ($3::integer IS NULL OR r.session_id = $3)
+      ORDER BY r.created_at, r.id
+    `, [number, includeDecided, sessionId]);
+    return rows.map(({ customerId, customerEmail, ...row }) => ({
+      ...row, unitPriceCents: Number(row.unitPriceCents),
+      ...(sessionId === null ? { customerId, customerEmail } : {}),
+    }));
+  }
+
+  static decideCustomerRequest(number, requestId, staffId, authenticatedUserId, decision) {
+    return transaction(async (client) => {
+      const table = await client.query(
+        'SELECT number FROM restaurant_tables WHERE number = $1 FOR UPDATE', [number],
+      );
+      if (!table.rows[0]) throw new AccessError(404, 'Table not found');
+      const [session] = await loadSessions(client, 'active_table_number = $1', [number]);
+      if (!session) throw new AccessError(409, 'The table has no open order');
+      const { rows } = await client.query(`
+        SELECT id, product_id AS "productId", unit_price_cents AS "unitPriceCents", quantity, status
+        FROM customer_order_requests WHERE id = $1 AND session_id = $2 FOR UPDATE
+      `, [requestId, session.id]);
+      const request = rows[0];
+      if (!request) throw new AccessError(404, 'Customer request not found');
+      if (request.status !== 'pending') throw new AccessError(409, 'Customer request has already been decided');
+      let saved = session;
+      if (decision === 'approved') {
+        saved = await addItem(client, number, {
+          productId: request.productId, quantity: request.quantity, staffId,
+          expectedUnitPriceCents: request.unitPriceCents,
+        }, authenticatedUserId, session);
+      } else {
+        await loadStaff(client, staffId);
+      }
+      await client.query(`
+        UPDATE customer_order_requests SET status = $2, decided_at = clock_timestamp(),
+          staff_id = $3, authenticated_user_id = $4 WHERE id = $1
+      `, [requestId, decision, staffId, authenticatedUserId]);
+      return saved;
+    });
+  }
+
+  static async canCustomerReview(sessionId, deviceHash, client = pool) {
+    const { rows } = await client.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM customer_order_requests r
+        JOIN customer_visit_devices d ON d.token_hash = $2 AND d.session_id = r.session_id
+        WHERE r.session_id = $1 AND r.device_hash = COALESCE(d.identity_hash, d.token_hash)
+          AND r.status = 'approved'
+      ) AS eligible
+    `, [sessionId, deviceHash]);
+    return rows[0].eligible;
+  }
+
+  static saveCustomerReview(number, sessionId, deviceHash, input, customerId) {
+    return transaction(async (client) => {
+      const table = await client.query(
+        'SELECT number FROM restaurant_tables WHERE number = $1 FOR UPDATE', [number],
+      );
+      if (!table.rows[0]) throw new AccessError(404, 'Table not found');
+      const customer = await client.query('SELECT id FROM customers WHERE id = $1 AND blocked_at IS NULL FOR SHARE', [customerId]);
+      if (!customer.rows[0]) throw new AccessError(403, 'Customer account blocked');
+      const [session] = await loadSessions(client, 'active_table_number = $1', [number]);
+      if (!session || session.id !== sessionId) throw new AccessError(401, 'Customer access is required');
+      const access = await client.query(`
+        SELECT COALESCE(d.identity_hash, d.token_hash) AS identity_hash FROM customer_visit_devices d
+        JOIN customer_visits v ON v.session_id = d.session_id
+        WHERE d.token_hash = $1 AND d.session_id = $2 AND d.customer_id = $3
+          AND v.pin_hash IS NOT NULL AND d.pin_version = v.pin_version
+      `, [deviceHash, sessionId, customerId]);
+      if (!access.rows[0]) throw new AccessError(401, 'Customer access is required');
+      if (!(await TableOrder.canCustomerReview(sessionId, deviceHash, client))) {
+        throw new AccessError(403, 'An approved order is required before reviewing');
+      }
+      let product = null;
+      if (input.productId !== null) {
+        const found = await client.query('SELECT name, name_es FROM products WHERE id = $1', [input.productId]);
+        if (!found.rows[0]) throw new AccessError(404, 'Product not found');
+        product = found.rows[0];
+      }
+      const conflict = input.productId === null
+        ? '(session_id, device_hash) WHERE product_id IS NULL'
+        : '(session_id, device_hash, product_id) WHERE product_id IS NOT NULL';
+      const { rows } = await client.query(`
+        INSERT INTO customer_reviews (session_id, device_hash, product_id, stars, reason, product_name, product_name_es)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT ${conflict} DO UPDATE SET stars = EXCLUDED.stars,
+          reason = EXCLUDED.reason, product_name = EXCLUDED.product_name,
+          product_name_es = EXCLUDED.product_name_es, updated_at = clock_timestamp()
+        RETURNING id, product_id AS "productId", stars, reason,
+          created_at AS "createdAt", updated_at AS "updatedAt"
+      `, [sessionId, access.rows[0].identity_hash, input.productId, input.stars, input.reason,
+        product?.name ?? null, product?.name_es ?? null]);
+      return rows[0];
+    });
+  }
+
+  static async customerReviews() {
+    const { rows } = await pool.query(`
+      SELECT r.id, s.table_number AS "tableNumber", r.product_id AS "productId",
+        r.product_name AS "productName", r.product_name_es AS "productNameEs",
+        r.stars, r.reason, r.updated_at AS "updatedAt"
+      FROM customer_reviews r
+      JOIN table_sessions s ON s.id = r.session_id
+      ORDER BY r.updated_at DESC, r.id DESC
+      LIMIT 100
+    `);
+    return rows;
+  }
+
   static async staff() {
     const { rows } = await pool.query(`
       SELECT id, email, first_name AS "firstName", last_name AS "lastName", color
@@ -104,36 +313,8 @@ class TableOrder {
 
   static add(number, input, authenticatedUserId) {
     return transaction(async (client) => {
-      let session = await lockTable(client, number, input);
-      const staff = await loadStaff(client, input.staffId);
-      const { rows } = await client.query(`
-        SELECT id, name, name_es, (price * 100)::bigint AS cents FROM products
-        WHERE id = $1 AND archived_at IS NULL FOR SHARE
-      `, [input.productId]);
-      const product = rows[0];
-      if (!product) throw new AccessError(404, 'Available product not found');
-      if (!session) {
-        const created = await client.query(`
-          INSERT INTO table_sessions (table_number, table_name, active_table_number)
-          VALUES ($1, $2, $1) RETURNING id
-        `, [number, `Table ${number}`]);
-        session = { id: created.rows[0].id, totalCents: 0 };
-      } else {
-        await client.query(`
-          UPDATE table_sessions SET version = version + 1,
-            equal_parts = NULL, equal_parts_paid = 0, equal_total_cents = NULL WHERE id = $1
-        `, [session.id]);
-      }
-      if (!Number.isSafeInteger(session.totalCents + Number(product.cents) * input.quantity)) {
-        throw new AccessError(400, 'The order total is too large');
-      }
-      await client.query(`
-        INSERT INTO table_order_items (session_id, product_id, name, name_es, unit_price_cents,
-          quantity, staff_id, staff_name, authenticated_user_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      `, [session.id, product.id, product.name, product.name_es, product.cents,
-        input.quantity, staff.id, staff.name, authenticatedUserId]);
-      return (await loadSessions(client, 'id = $1', [session.id]))[0];
+      const session = await lockTable(client, number, input);
+      return addItem(client, number, input, authenticatedUserId, session);
     });
   }
 
