@@ -527,10 +527,20 @@ After a committed order addition, reduction, payment or closure, the service
 sends `ordering-changed`; clients reload active sessions on each event and
 reconnection. Without `REDIS_URL`, notifications are local to one service instance.
 When Redis is configured, the service waits for its publisher and subscriber before
-listening. Redis Pub/Sub is best effort: notifications can be missed during a
+listening. After Node-Redis restores a disconnected subscriber's subscriptions,
+the instance sends a local `ordering-changed` notification so its SSE clients
+reload current state. This recovery notification is not republished to Redis.
+The frontend also refreshes orders every 30 seconds while SSE is connected,
+or every five seconds while disconnected, and revalidates staff sessions every
+60 seconds. These intervals apply to enabled queries in visible pages; browser
+scheduling and network availability can delay them.
+
+Redis Pub/Sub is best effort: notifications can be missed during a
 disconnect or after a database commit if publishing fails. Failures are logged;
 local notifications still work, and blocked users are rejected on their next API
-request. Protect Redis with appropriate network access, credentials, and TLS.
+request, including periodic session revalidation. Recovery and refreshes reconcile
+current state; they do not replay events or provide durable delivery guarantees.
+Protect Redis with appropriate network access, credentials, and TLS.
 Instances sharing the `store:session-events` channel must belong to the same
 deployment; Redis Pub/Sub channels are not isolated by database number.
 

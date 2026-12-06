@@ -9,7 +9,7 @@ function fakeRedis() {
     const client = new EventEmitter();
     client.isReady = false;
     client.duplicate = () => fakeClient();
-    client.connect = async () => { client.isReady = true; };
+    client.connect = async () => { client.isReady = true; client.emit('ready'); };
     client.publish = async (channel, message) => {
       for (const receive of subscriptions.get(channel) || []) receive(message);
     };
@@ -18,7 +18,7 @@ function fakeRedis() {
   function fakeClient() {
     const client = new EventEmitter();
     client.isReady = false;
-    client.connect = async () => { client.isReady = true; };
+    client.connect = async () => { client.isReady = true; client.emit('ready'); };
     client.subscribe = async (channel, receive) => {
       if (!subscriptions.has(channel)) subscriptions.set(channel, []);
       subscriptions.get(channel).push(receive);
@@ -62,6 +62,39 @@ test('without Redis events remain local', async () => {
   await events.orderingChanged();
   await events.userBlocked(42);
   assert.deepEqual(delivered, ['ordering-changed', 'blocked:42']);
+});
+
+test('subscriber recovery refreshes local SSE clients without republishing or notifying on startup', async () => {
+  const createClient = fakeRedis();
+  const publisher = createClient();
+  const subscriber = publisher.duplicate();
+  publisher.duplicate = () => subscriber;
+  const delivered = [];
+  let publishes = 0;
+  publisher.publish = async () => { publishes += 1; };
+  const events = createSessionEvents({
+    createClient: () => publisher,
+    sessions: {
+      broadcast: (event) => delivered.push(event),
+      closeUser: () => assert.fail('Recovery must not invent account-block events'),
+    },
+  });
+  await events.start('redis://localhost');
+  assert.deepEqual(delivered, []);
+  publisher.emit('ready');
+  assert.deepEqual(delivered, []);
+
+  subscriber.isReady = false;
+  subscriber.emit('reconnecting');
+  assert.deepEqual(delivered, []);
+  subscriber.isReady = true;
+  subscriber.emit('ready');
+  assert.deepEqual(delivered, ['ordering-changed']);
+  assert.equal(publishes, 0);
+
+  subscriber.emit('reconnecting');
+  subscriber.emit('ready');
+  assert.deepEqual(delivered, ['ordering-changed', 'ordering-changed']);
 });
 
 test('Redis health requires a Pub/Sub round trip without sending a user event', async () => {

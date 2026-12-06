@@ -39,8 +39,13 @@ function createSessionEvents({
     const makeClient = createClient || require('redis').createClient;
     publisher = makeClient({ url, disableOfflineQueue: true });
     subscriber = publisher.duplicate();
+    let subscribed = false;
     publisher.on('error', (error) => logger.error('Redis publisher error:', error));
     subscriber.on('error', (error) => logger.error('Redis subscriber error:', error));
+    subscriber.on('ready', () => {
+      // Node-Redis restores subscriptions before emitting ready on reconnect.
+      if (subscribed) localSessions.broadcast('ordering-changed');
+    });
     try {
       await publisher.connect();
       await subscriber.connect();
@@ -62,6 +67,7 @@ function createSessionEvents({
           deliver(event);
         }
       });
+      subscribed = true;
     } catch (error) {
       if (publisher.isOpen) publisher.destroy();
       if (subscriber.isOpen) subscriber.destroy();
