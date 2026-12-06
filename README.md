@@ -15,6 +15,7 @@ Centralized authentication microservice for SSO across multiple applications.
    createdb auth_sso
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/init.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/products.sql
+   psql -v ON_ERROR_STOP=1 auth_sso -f sql/catalog-image-uploads.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/allergens.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/product-allergens.sql
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/offers.sql
@@ -125,8 +126,8 @@ up to 2048 characters. Surrounding whitespace is trimmed. Omission preserves an
 existing image on update and defaults to `null` on creation; `null` or a blank
 string removes it. Invalid values return HTTP `400`.
 
-Images are external URLs, not uploaded files. The service never fetches them;
-the frontend loads them directly as ordering-category backgrounds.
+Existing external URLs continue to work. New images can instead be uploaded to
+the service, as described below.
 
 ### Product images
 
@@ -139,7 +140,37 @@ psql -v ON_ERROR_STOP=1 auth_sso -f sql/product-images.sql
 This repeatable migration adds a nullable image URL without changing existing
 products. New databases already include it in `sql/products.sql`. Product
 create, update, and read endpoints support `imageUrl` with the same validation
-and omission/clearing behavior as category images. Images remain external URLs.
+and omission/clearing behavior as category images.
+
+### Database-backed catalog images
+
+Catalog images are stored in PostgreSQL so their availability does not depend
+on third-party image hosts. This increases database and backup size; restoring
+the database is necessary to restore uploaded images.
+
+Run this migration on both new and existing databases before deploying the
+upload API:
+
+```bash
+psql -v ON_ERROR_STOP=1 auth_sso -f sql/catalog-image-uploads.sql
+```
+
+In the product, category, or subcategory form, choose **Upload image**. The
+authenticated upload accepts a single JPEG, PNG, or WebP file up to 10 MB.
+The server validates and converts it to WebP, preserving aspect ratio and
+limiting the longest edge to 1600 pixels without enlarging smaller images.
+All uploaded image data shares a 1 GB (1,000,000,000-byte) database limit.
+When the limit is reached, new uploads return HTTP 507; existing images remain
+available. The reservation and image insert share a database transaction.
+The returned service URL is saved in the existing `imageUrl` field when the
+form is saved. Images are publicly readable at their unguessable service URLs.
+Existing external URLs are not copied or modified.
+Keep the configured service origin stable: saved image URLs contain that origin.
+
+Uploads are stored as soon as selected, even if the form is later canceled or
+changed. They are not automatically deleted, because URLs may still be in use.
+Include the `catalog_images` table in database backups and monitor its size.
+Also back up `catalog_image_storage`; its counter tracks the stored image bytes.
 
 ### Allergen catalog setup
 

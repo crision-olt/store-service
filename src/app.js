@@ -20,6 +20,7 @@ app.get('/health', (req, res) => {
 app.use('/health', require('./routes/health'));
 
 app.use('/auth', require('./routes/auth'));
+app.use('/images', require('./routes/images'));
 app.use('/products', require('./routes/products'));
 app.use('/allergens', require('./routes/allergens'));
 app.use('/offers', require('./routes/offers'));
