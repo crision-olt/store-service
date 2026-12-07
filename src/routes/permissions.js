@@ -1,17 +1,20 @@
 const express = require('express');
-const Permission = require('../models/Permission');
+const {
+  createPermissionManagement,
+} = require('../features/access/application/permission-management');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
-const { parseName, parseId } = require('../utils/access-input');
+const { parseId } = require('../features/access/domain/access-input');
 const { AccessError } = require('../utils/access-error');
 
 const router = express.Router();
 router.use(authenticateToken);
+const permissions = createPermissionManagement();
 
 router.post('/', requireAdmin, async (req, res) => {
-  const { name, error } = parseName(req.body);
-  if (error) return res.status(400).json({ error });
   try {
-    res.status(201).json(await Permission.create(name));
+    const result = await permissions.create(req.body);
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.status(201).json(result);
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Permission already exists' });
     console.error('Create permission error:', err);
@@ -21,7 +24,7 @@ router.post('/', requireAdmin, async (req, res) => {
 
 router.get('/', async (req, res) => {
   try {
-    res.status(200).json(await Permission.findAll());
+    res.status(200).json(await permissions.list());
   } catch (err) {
     console.error('List permissions error:', err);
     res.status(500).json({ error: 'Failed to fetch permissions' });
@@ -40,10 +43,10 @@ const handleError = (res, err, label, duplicate) => {
 router.put('/:id', requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
-  const { name, error } = parseName(req.body);
-  if (error) return res.status(400).json({ error });
   try {
-    res.status(200).json(await Permission.update(id, name));
+    const result = await permissions.update(id, req.body);
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.status(200).json(result);
   } catch (err) {
     handleError(res, err, 'Update permission', 'Permission already exists');
   }
@@ -53,7 +56,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
   try {
-    await Permission.remove(id);
+    await permissions.remove(id);
     res.status(204).end();
   } catch (err) {
     handleError(res, err, 'Delete permission', 'Permission already exists');

@@ -22,11 +22,7 @@ const route = (handler) => async (req, res, next) => {
 router.post(
   '/google',
   route(async (req, res) => {
-    if (typeof req.body?.credential !== 'string' || req.body.credential.length > 10000) {
-      throw new AccessError(400, 'Google credential is required');
-    }
-    const identity = await CustomerAuth.verifyGoogle(req.body.credential);
-    const { token, email } = await CustomerAuth.login(identity);
+    const { token, email } = await CustomerAuth.signIn(req.body?.credential);
     res.cookie('customer_session', token, { ...cookieOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
     res.json({ email });
   }),

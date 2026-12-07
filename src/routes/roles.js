@@ -1,19 +1,18 @@
 const express = require('express');
-const Role = require('../models/Role');
+const { createRoleManagement } = require('../features/access/application/role-management');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
-const { parseName, parsePermissionIds, parseId } = require('../utils/access-input');
+const { parseId } = require('../features/access/domain/access-input');
 const { AccessError } = require('../utils/access-error');
 
 const router = express.Router();
 router.use(authenticateToken);
+const roles = createRoleManagement();
 
 router.post('/', requireAdmin, async (req, res) => {
-  const { name, error } = parseName(req.body);
-  if (error) return res.status(400).json({ error });
-  const parsed = parsePermissionIds(req.body.permissionIds);
-  if (parsed.error) return res.status(400).json({ error: parsed.error });
   try {
-    res.status(201).json(await Role.create(name, parsed.permissionIds));
+    const result = await roles.create(req.body);
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.status(201).json(result);
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Role already exists' });
     if (err.code === '23503') return res.status(400).json({ error: 'A permission does not exist' });
@@ -24,7 +23,7 @@ router.post('/', requireAdmin, async (req, res) => {
 
 router.get('/', async (req, res) => {
   try {
-    res.status(200).json(await Role.findAll());
+    res.status(200).json(await roles.list());
   } catch (err) {
     console.error('List roles error:', err);
     res.status(500).json({ error: 'Failed to fetch roles' });
@@ -46,12 +45,10 @@ const handleError = (res, err, label) => {
 router.put('/:id', requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
-  const { name, error } = parseName(req.body);
-  if (error) return res.status(400).json({ error });
-  const parsed = parsePermissionIds(req.body.permissionIds);
-  if (parsed.error) return res.status(400).json({ error: parsed.error });
   try {
-    res.status(200).json(await Role.update(id, name, parsed.permissionIds));
+    const result = await roles.update(id, req.body);
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.status(200).json(result);
   } catch (err) {
     handleError(res, err, 'Update role');
   }
@@ -61,7 +58,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
   try {
-    await Role.remove(id);
+    await roles.remove(id);
     res.status(204).end();
   } catch (err) {
     handleError(res, err, 'Delete role');

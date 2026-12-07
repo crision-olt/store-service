@@ -1,40 +1,21 @@
 const express = require('express');
 const router = express.Router();
-const User = require('../models/User');
+const { createAuthService } = require('../features/auth/application/auth-service');
 const { generateToken } = require('../utils/jwt');
 const { authenticateToken } = require('../middleware/auth');
 const sessions = require('../utils/sessions');
-const { parseUserProfile } = require('../utils/user-profile');
+const auth = createAuthService({ generateToken });
 
 // Register endpoint (S1)
 router.post('/register', async (req, res) => {
   try {
     const { email, password, firstName } = req.body;
-
-    // Validation
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
-    }
-
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    }
-
-    const profile = parseUserProfile({ firstName });
-    if (profile.error) return res.status(400).json({ error: profile.error });
-
-    // Check if user already exists
-    const existingUser = await User.findByEmail(email);
-    if (existingUser) {
-      return res.status(409).json({ error: 'User already exists' });
-    }
-
-    // Create user
-    const user = await User.create(email, password, profile.firstName);
+    const result = await auth.register({ email, password, firstName });
+    if (result.error) return res.status(result.status).json({ error: result.error });
     res.status(201).json({
-      id: user.id,
-      email: user.email,
-      created_at: user.created_at,
+      id: result.user.id,
+      email: result.user.email,
+      created_at: result.user.created_at,
       pendingApproval: true,
     });
   } catch (err) {
@@ -47,33 +28,11 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-
-    // Validation
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
-    }
-
-    // Find user
-    const user = await User.findByEmail(email);
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    // Validate password
-    const isValid = await User.validatePassword(password, user.password);
-    if (!isValid) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    if (user.blocked_at) {
-      return res.status(403).json({ error: 'Account blocked' });
-    }
-
-    // Generate token
-    const token = generateToken(user.id);
+    const result = await auth.login({ email, password });
+    if (result.error) return res.status(result.status).json({ error: result.error });
 
     // Set httpOnly cookie
-    res.cookie('token', token, {
+    res.cookie('token', result.token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
@@ -81,9 +40,9 @@ router.post('/login', async (req, res) => {
     });
 
     res.status(200).json({
-      id: user.id,
-      email: user.email,
-      created_at: user.created_at,
+      id: result.user.id,
+      email: result.user.email,
+      created_at: result.user.created_at,
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -94,7 +53,7 @@ router.post('/login', async (req, res) => {
 // Get current user (S3)
 router.get('/me', authenticateToken, async (req, res) => {
   try {
-    const user = await User.findById(req.userId);
+    const user = await auth.getCurrentUser(req.userId);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }

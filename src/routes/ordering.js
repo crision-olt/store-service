@@ -1,15 +1,20 @@
 const express = require('express');
 const { authenticateToken } = require('../middleware/auth');
 const { AccessError } = require('../utils/access-error');
-const TableOrder = require('../models/TableOrder');
-const CustomerAuth = require('../models/CustomerAuth');
+const {
+  createOrderingOperations,
+} = require('../features/ordering/application/ordering-operations');
+const {
+  isId,
+  isPathId,
+  parseInvoiceCursor,
+  parsePayment,
+} = require('../features/ordering/domain/order-input');
 const sessions = require('../utils/sessions');
-const sessionEvents = require('../utils/session-events');
 
 const router = express.Router();
 router.use(authenticateToken);
-const isId = (value) => Number.isInteger(value) && value > 0 && value <= 2147483647;
-const pathId = (value) => /^\d+$/.test(value) && isId(Number(value));
+const operations = createOrderingOperations();
 const route = (handler) => async (req, res, next) => {
   try {
     await handler(req, res);
@@ -22,11 +27,11 @@ const route = (handler) => async (req, res, next) => {
 
 router.get(
   '/staff',
-  route(async (req, res) => res.json(await TableOrder.staff())),
+  route(async (req, res) => res.json(await operations.staff())),
 );
 router.get(
   '/sessions',
-  route(async (req, res) => res.json(await TableOrder.active())),
+  route(async (req, res) => res.json(await operations.active())),
 );
 router.get('/events', (req, res) => {
   res.set({
@@ -42,14 +47,10 @@ router.get('/events', (req, res) => {
 router.get(
   '/invoices',
   route(async (req, res) => {
-    if (
-      req.query.before !== undefined &&
-      (typeof req.query.before !== 'string' || !pathId(req.query.before))
-    ) {
-      return res.status(400).json({ error: 'Invalid invoice cursor' });
-    }
+    const error = parseInvoiceCursor(req.query.before);
+    if (error) return res.status(400).json({ error });
     res.json(
-      await TableOrder.invoices(
+      await operations.invoices(
         req.query.before === undefined ? undefined : Number(req.query.before),
       ),
     );
@@ -58,20 +59,23 @@ router.get(
 router.get(
   '/invoices/:id',
   route(async (req, res) => {
-    if (!pathId(req.params.id)) return res.status(400).json({ error: 'Invalid invoice id' });
-    res.json(await TableOrder.invoice(Number(req.params.id)));
+    if (!isPathId(req.params.id)) return res.status(400).json({ error: 'Invalid invoice id' });
+    res.json(await operations.invoice(Number(req.params.id)));
   }),
 );
 
 router.post(
   '/tables/:number/visit/reset',
   route(async (req, res) => {
-    if (!pathId(req.params.number) || Number(req.params.number) > 50 || !isId(req.body?.staffId)) {
+    if (
+      !isPathId(req.params.number) ||
+      Number(req.params.number) > 50 ||
+      !isId(req.body?.staffId)
+    ) {
       return res.status(400).json({ error: 'Invalid table or staff' });
     }
     const number = Number(req.params.number);
-    const result = await TableOrder.resetCustomerVisit(number, req.body.staffId);
-    sessionEvents.orderingChanged();
+    const result = await operations.resetCustomerVisit(number, req.body.staffId);
     res.set('Cache-Control', 'no-store');
     res.json(result);
   }),
@@ -81,7 +85,7 @@ router.get(
   '/customer-reviews',
   route(async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(await TableOrder.customerReviews());
+    res.json(await operations.customerReviews());
   }),
 );
 
@@ -89,7 +93,7 @@ router.get(
   '/customer-requests',
   route(async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(await TableOrder.customerRequests(null));
+    res.json(await operations.customerRequests());
   }),
 );
 
@@ -97,16 +101,15 @@ router.get(
   '/customers',
   route(async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(await CustomerAuth.list());
+    res.json(await operations.customers());
   }),
 );
 
 router.put(
   '/customers/:id/block',
   route(async (req, res) => {
-    if (!pathId(req.params.id)) throw new AccessError(400, 'Invalid customer id');
-    const customer = await CustomerAuth.setBlocked(Number(req.params.id), true);
-    sessionEvents.orderingChanged();
+    if (!isPathId(req.params.id)) throw new AccessError(400, 'Invalid customer id');
+    const customer = await operations.blockCustomer(Number(req.params.id), true);
     res.json(customer);
   }),
 );
@@ -114,9 +117,8 @@ router.put(
 router.delete(
   '/customers/:id/block',
   route(async (req, res) => {
-    if (!pathId(req.params.id)) throw new AccessError(400, 'Invalid customer id');
-    const customer = await CustomerAuth.setBlocked(Number(req.params.id), false);
-    sessionEvents.orderingChanged();
+    if (!isPathId(req.params.id)) throw new AccessError(400, 'Invalid customer id');
+    const customer = await operations.blockCustomer(Number(req.params.id), false);
     res.json(customer);
   }),
 );
@@ -124,11 +126,11 @@ router.delete(
 router.get(
   '/tables/:number/requests',
   route(async (req, res) => {
-    if (!pathId(req.params.number) || Number(req.params.number) > 50) {
+    if (!isPathId(req.params.number) || Number(req.params.number) > 50) {
       return res.status(400).json({ error: 'Invalid table' });
     }
     res.set('Cache-Control', 'no-store');
-    res.json(await TableOrder.customerRequests(Number(req.params.number)));
+    res.json(await operations.tableRequests(Number(req.params.number)));
   }),
 );
 
@@ -136,21 +138,20 @@ router.post(
   '/tables/:number/requests/:id/approve',
   route(async (req, res) => {
     if (
-      !pathId(req.params.number) ||
+      !isPathId(req.params.number) ||
       Number(req.params.number) > 50 ||
-      !pathId(req.params.id) ||
+      !isPathId(req.params.id) ||
       !isId(req.body?.staffId)
     ) {
       return res.status(400).json({ error: 'Invalid table, request or staff' });
     }
-    const saved = await TableOrder.decideCustomerRequest(
+    const saved = await operations.decideCustomerRequest(
       Number(req.params.number),
       Number(req.params.id),
       req.body.staffId,
       req.userId,
       'approved',
     );
-    sessionEvents.orderingChanged();
     res.json(saved);
   }),
 );
@@ -159,21 +160,20 @@ router.post(
   '/tables/:number/requests/:id/reject',
   route(async (req, res) => {
     if (
-      !pathId(req.params.number) ||
+      !isPathId(req.params.number) ||
       Number(req.params.number) > 50 ||
-      !pathId(req.params.id) ||
+      !isPathId(req.params.id) ||
       !isId(req.body?.staffId)
     ) {
       return res.status(400).json({ error: 'Invalid table, request or staff' });
     }
-    const saved = await TableOrder.decideCustomerRequest(
+    const saved = await operations.decideCustomerRequest(
       Number(req.params.number),
       Number(req.params.id),
       req.body.staffId,
       req.userId,
       'rejected',
     );
-    sessionEvents.orderingChanged();
     res.json(saved);
   }),
 );
@@ -181,7 +181,7 @@ router.post(
 router.use('/tables/:number', (req, res, next) => {
   const input = req.body;
   if (
-    !pathId(req.params.number) ||
+    !isPathId(req.params.number) ||
     Number(req.params.number) > 50 ||
     !input ||
     !isId(input.staffId) ||
@@ -201,59 +201,36 @@ router.post(
     if (!isId(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
       return res.status(400).json({ error: 'Select a product and a quantity between 1 and 999' });
     }
-    const saved = await TableOrder.add(Number(req.params.number), req.body, req.userId);
-    sessionEvents.orderingChanged();
+    const saved = await operations.add(Number(req.params.number), req.body, req.userId);
     res.status(201).json(saved);
   }),
 );
 router.post(
   '/tables/:number/items/:id/decrease',
   route(async (req, res) => {
-    if (!pathId(req.params.id)) return res.status(400).json({ error: 'Invalid order item id' });
-    const saved = await TableOrder.decrease(
+    if (!isPathId(req.params.id)) return res.status(400).json({ error: 'Invalid order item id' });
+    const saved = await operations.decrease(
       Number(req.params.number),
       Number(req.params.id),
       req.body,
       req.userId,
     );
-    sessionEvents.orderingChanged();
     res.json(saved);
   }),
 );
 router.post(
   '/tables/:number/close',
   route(async (req, res) => {
-    const saved = await TableOrder.close(Number(req.params.number), req.body);
-    sessionEvents.orderingChanged();
+    const saved = await operations.close(Number(req.params.number), req.body);
     res.json(saved);
   }),
 );
 router.post(
   '/tables/:number/payments',
   route(async (req, res) => {
-    const { mode, method, people, items } = req.body;
-    if (
-      !['full', 'equal', 'items'].includes(mode) ||
-      !['cash', 'card', 'other'].includes(method) ||
-      (people !== undefined && (!Number.isInteger(people) || people < 2 || people > 100)) ||
-      (mode === 'items' &&
-        (!Array.isArray(items) ||
-          !items.length ||
-          items.length > 999 ||
-          items.some(
-            (item) =>
-              !item ||
-              !isId(item.itemId) ||
-              !Number.isInteger(item.quantity) ||
-              item.quantity < 1 ||
-              item.quantity > 999,
-          ) ||
-          new Set(items.map((item) => item.itemId)).size !== items.length))
-    ) {
-      return res.status(400).json({ error: 'Invalid payment method or split selection' });
-    }
-    const saved = await TableOrder.pay(Number(req.params.number), req.body, req.userId);
-    sessionEvents.orderingChanged();
+    const error = parsePayment(req.body);
+    if (error) return res.status(400).json({ error });
+    const saved = await operations.pay(Number(req.params.number), req.body, req.userId);
     res.status(201).json(saved);
   }),
 );

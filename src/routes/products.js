@@ -2,8 +2,14 @@ const express = require('express');
 const router = express.Router();
 const Product = require('../models/Product');
 const { authenticateToken } = require('../middleware/auth');
-const { parseListQuery, parseProductInput, parseImageUrl } = require('../utils/product-query');
+const { createProductOperations } = require('../features/products/application/product-operations');
+const {
+  createTaxonomyOperations,
+} = require('../features/products/application/taxonomy-operations');
 const { validateClientOrigin } = require('../utils/catalog-images');
+
+const products = createProductOperations(Product);
+const taxonomy = createTaxonomyOperations(Product);
 
 router.use(authenticateToken);
 router.use((req, res, next) => {
@@ -19,32 +25,11 @@ router.use((req, res, next) => {
 
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
-const isId = (value) => Number.isInteger(value) && value > 0 && value <= 2147483647;
-
-const parseNames = (body) => {
-  if (
-    !body ||
-    ['name', 'nameEs'].some(
-      (field) =>
-        typeof body[field] !== 'string' || !body[field].trim() || body[field].trim().length > 100,
-    )
-  ) {
-    return { error: 'name and nameEs must be non-empty strings of at most 100 characters' };
-  }
-  const image = parseImageUrl(body.imageUrl);
-  if (image.error) return { error: image.error };
-  return { name: body.name.trim(), nameEs: body.nameEs.trim(), imageUrl: image.value };
-};
-
 // Create product
 router.post('/', async (req, res) => {
-  const { product: input, error } = parseProductInput(req.body);
-  if (error) {
-    return res.status(400).json({ error });
-  }
-
   try {
-    const product = await Product.create(input);
+    const { product, error } = await products.create(req.body);
+    if (error) return res.status(400).json({ error });
     res.status(201).json(product);
   } catch (err) {
     if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
@@ -64,13 +49,10 @@ router.post('/', async (req, res) => {
 
 // List products with filters, sorting and pagination
 router.get('/', async (req, res) => {
-  const { filters, error } = parseListQuery(req.query);
-  if (error) {
-    return res.status(400).json({ error });
-  }
-
   try {
-    res.status(200).json(await Product.findAll(filters));
+    const { result, error } = await products.list(req.query);
+    if (error) return res.status(400).json({ error });
+    res.status(200).json(result);
   } catch (err) {
     console.error('List products error:', err);
     res.status(500).json({ error: 'Failed to fetch products' });
@@ -80,7 +62,7 @@ router.get('/', async (req, res) => {
 // Category routes precede /:id.
 router.get('/categories', async (req, res) => {
   try {
-    res.status(200).json(await Product.findCategories());
+    res.status(200).json(await taxonomy.listCategories());
   } catch (err) {
     console.error('List categories error:', err);
     res.status(500).json({ error: 'Failed to fetch categories' });
@@ -88,10 +70,10 @@ router.get('/categories', async (req, res) => {
 });
 
 router.post('/categories', async (req, res) => {
-  const names = parseNames(req.body);
-  if (names.error) return res.status(400).json({ error: names.error });
   try {
-    res.status(201).json(await Product.createCategory(names.name, names.nameEs, names.imageUrl));
+    const { category, error } = await taxonomy.createCategory(req.body);
+    if (error) return res.status(400).json({ error });
+    res.status(201).json(category);
   } catch (err) {
     if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION)
@@ -102,18 +84,9 @@ router.post('/categories', async (req, res) => {
 });
 
 router.put('/categories/:id', async (req, res) => {
-  if (!/^\d+$/.test(req.params.id) || !isId(Number(req.params.id))) {
-    return res.status(400).json({ error: 'Category id must be a positive integer' });
-  }
-  const names = parseNames(req.body);
-  if (names.error) return res.status(400).json({ error: names.error });
   try {
-    const category = await Product.updateCategory(
-      Number(req.params.id),
-      names.name,
-      names.nameEs,
-      names.imageUrl,
-    );
+    const { category, error } = await taxonomy.updateCategory(req.params.id, req.body);
+    if (error) return res.status(400).json({ error });
     if (!category) return res.status(404).json({ error: 'Category not found' });
     res.status(200).json(category);
   } catch (err) {
@@ -126,18 +99,10 @@ router.put('/categories/:id', async (req, res) => {
 });
 
 router.get('/subcategories', async (req, res) => {
-  const { category } = req.query;
-  if (
-    category !== undefined &&
-    (typeof category !== 'string' || !/^[1-9]\d*$/.test(category) || !isId(Number(category)))
-  ) {
-    return res.status(400).json({ error: 'category must be a positive integer ID' });
-  }
-
   try {
-    res
-      .status(200)
-      .json(await Product.findSubcategories(category === undefined ? undefined : Number(category)));
+    const { subcategories, error } = await taxonomy.listSubcategories(req.query.category);
+    if (error) return res.status(400).json({ error });
+    res.status(200).json(subcategories);
   } catch (err) {
     console.error('List subcategories error:', err);
     res.status(500).json({ error: 'Failed to fetch subcategories' });
@@ -145,21 +110,10 @@ router.get('/subcategories', async (req, res) => {
 });
 
 router.post('/subcategories', async (req, res) => {
-  const names = parseNames(req.body);
-  if (names.error) return res.status(400).json({ error: names.error });
-  if (!isId(req.body.categoryId))
-    return res.status(400).json({ error: 'categoryId must be a positive integer ID' });
   try {
-    res
-      .status(201)
-      .json(
-        await Product.createSubcategory(
-          names.name,
-          names.nameEs,
-          req.body.categoryId,
-          names.imageUrl,
-        ),
-      );
+    const { subcategory, error } = await taxonomy.createSubcategory(req.body);
+    if (error) return res.status(400).json({ error });
+    res.status(201).json(subcategory);
   } catch (err) {
     if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
     if (err.code === UNIQUE_VIOLATION)
@@ -172,18 +126,9 @@ router.post('/subcategories', async (req, res) => {
 });
 
 router.put('/subcategories/:id', async (req, res) => {
-  if (!/^\d+$/.test(req.params.id) || !isId(Number(req.params.id))) {
-    return res.status(400).json({ error: 'Subcategory id must be a positive integer' });
-  }
-  const names = parseNames(req.body);
-  if (names.error) return res.status(400).json({ error: names.error });
   try {
-    const subcategory = await Product.updateSubcategory(
-      Number(req.params.id),
-      names.name,
-      names.nameEs,
-      names.imageUrl,
-    );
+    const { subcategory, error } = await taxonomy.updateSubcategory(req.params.id, req.body);
+    if (error) return res.status(400).json({ error });
     if (!subcategory) return res.status(404).json({ error: 'Subcategory not found' });
     res.status(200).json(subcategory);
   } catch (err) {
@@ -196,11 +141,9 @@ router.put('/subcategories/:id', async (req, res) => {
 });
 
 router.post('/:id/archive', async (req, res) => {
-  if (!/^\d+$/.test(req.params.id) || !isId(Number(req.params.id))) {
-    return res.status(400).json({ error: 'Product id must be a positive integer' });
-  }
   try {
-    const product = await Product.archive(Number(req.params.id));
+    const { product, error } = await products.archive(req.params.id);
+    if (error) return res.status(400).json({ error });
     if (!product) return res.status(404).json({ error: 'Product not found' });
     res.status(204).end();
   } catch (err) {
@@ -210,14 +153,9 @@ router.post('/:id/archive', async (req, res) => {
 });
 
 router.put('/:id', async (req, res) => {
-  if (!/^\d+$/.test(req.params.id) || !isId(Number(req.params.id))) {
-    return res.status(400).json({ error: 'Product id must be a positive integer' });
-  }
-  const { product: input, error } = parseProductInput(req.body);
-  if (error) return res.status(400).json({ error });
-
   try {
-    const product = await Product.update(Number(req.params.id), input);
+    const { product, error } = await products.update(req.params.id, req.body);
+    if (error) return res.status(400).json({ error });
     if (!product) return res.status(404).json({ error: 'Product not found' });
     res.status(200).json(product);
   } catch (err) {
@@ -238,12 +176,9 @@ router.put('/:id', async (req, res) => {
 
 // Get product by id
 router.get('/:id', async (req, res) => {
-  if (!/^\d+$/.test(req.params.id) || Number(req.params.id) > 2147483647) {
-    return res.status(400).json({ error: 'Product id must be a positive integer' });
-  }
-
   try {
-    const product = await Product.findById(Number(req.params.id));
+    const { product, error } = await products.get(req.params.id);
+    if (error) return res.status(400).json({ error });
     if (!product) {
       return res.status(404).json({ error: 'Product not found' });
     }

@@ -1,9 +1,8 @@
 const express = require('express');
-const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const XlsxStreamWriter = require('xlsx-stream-writer');
 const { authenticateToken } = require('../middleware/auth');
-const { exportRows, ExportInputError } = require('../utils/export-rows');
+const { exportRows, ExportInputError } = require('../features/exports/application/export-rows');
+const { createXlsxStream } = require('../features/exports/application/create-xlsx-stream');
 
 const router = express.Router();
 
@@ -39,30 +38,14 @@ router.post('/xlsx', authenticateToken, async (req, res) => {
   res.on('close', onClose);
 
   try {
-    // Validate the first row before committing the download headers.
-    const first = await rows.next();
-    const hasHeader = !first.done && first.value.header;
-    const workbook = new XlsxStreamWriter({
-      inlineStrings: true,
-      styles: [{ fill: 'FFE2E8F0' }, { fill: 'FFF8FAFC' }],
-      styleIdFunc: (_value, _column, row) => {
-        if (hasHeader && row === 0) return 1;
-        return (row - Number(hasHeader)) % 2 === 1 ? 2 : 0;
-      },
-    });
-    workbook.addRows(
-      (async function* () {
-        if (!first.done) yield first.value.cells;
-        for await (const row of rows) yield row.cells;
-      })(),
-    );
+    const workbookStream = await createXlsxStream(rows);
     res.attachment(filename).set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Access-Control-Expose-Headers': 'Content-Disposition',
     });
-    await pipeline(Readable.fromWeb(workbook.getStream()), res);
+    await pipeline(workbookStream, res);
   } catch (error) {
     if (
       req.aborted &&

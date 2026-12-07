@@ -1,13 +1,18 @@
 const express = require('express');
-const CustomerVisit = require('../models/CustomerVisit');
-const CustomerAuth = require('../models/CustomerAuth');
-const TableOrder = require('../models/TableOrder');
 const Product = require('../models/Product');
 const { parseListQuery } = require('../utils/product-query');
 const { AccessError } = require('../utils/access-error');
-const sessionEvents = require('../utils/session-events');
+const {
+  createCustomerOperations,
+} = require('../features/customer/application/customer-operations');
+const {
+  isValidTableNumber,
+  isValidRequest,
+  isValidReview,
+} = require('../features/customer/domain/customer-input');
 
 const router = express.Router();
+const operations = createCustomerOperations();
 const route = (handler) => async (req, res, next) => {
   try {
     await handler(req, res, next);
@@ -53,17 +58,13 @@ router.get(
 router.use('/auth', require('./customer-auth'));
 router.use(
   route(async (req, res, next) => {
-    req.customer = await CustomerAuth.authenticate(req.cookies?.customer_session);
+    req.customer = await operations.authenticate(req.cookies?.customer_session);
     next();
   }),
 );
 
 router.use('/tables/:number', (req, res, next) => {
-  if (
-    !/^\d+$/.test(req.params.number) ||
-    Number(req.params.number) < 1 ||
-    Number(req.params.number) > 50
-  ) {
+  if (!isValidTableNumber(req.params.number)) {
     return res.status(400).json({ error: 'Invalid table' });
   }
   next();
@@ -72,7 +73,7 @@ router.use('/tables/:number', (req, res, next) => {
 router.post(
   '/tables/:number/access',
   route(async (req, res) => {
-    const token = await CustomerVisit.access(
+    const token = await operations.access(
       Number(req.params.number),
       req.body?.code,
       req.ip,
@@ -80,7 +81,6 @@ router.post(
       req.customer.id,
       req.body?.deviceKey,
     );
-    sessionEvents.orderingChanged();
     res.status(201).json({ token });
   }),
 );
@@ -89,27 +89,15 @@ router.post(
   '/tables/:number/requests',
   route(async (req, res) => {
     const { productId, quantity } = req.body || {};
-    if (
-      !Number.isInteger(productId) ||
-      productId < 1 ||
-      productId > 2147483647 ||
-      !Number.isInteger(quantity) ||
-      quantity < 1 ||
-      quantity > 999
-    ) {
+    if (!isValidRequest(productId, quantity)) {
       return res.status(400).json({ error: 'Select a product and a quantity between 1 and 999' });
     }
     const number = Number(req.params.number);
     const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-    const sessionId = await CustomerVisit.sessionId(number, token, req.customer.id);
-    const request = await TableOrder.requestCustomerItem(
-      number,
-      sessionId,
-      CustomerVisit.deviceHash(token),
-      { productId, quantity },
-      req.customer.id,
-    );
-    sessionEvents.orderingChanged();
+    const request = await operations.requestItem(number, token, req.customer.id, {
+      productId,
+      quantity,
+    });
     res.status(201).json(request);
   }),
 );
@@ -119,12 +107,7 @@ router.get(
   route(async (req, res) => {
     const number = Number(req.params.number);
     const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-    const requests = await CustomerVisit.withSession(
-      number,
-      token,
-      req.customer.id,
-      (client, sessionId) => TableOrder.customerRequests(number, true, sessionId, client),
-    );
+    const requests = await operations.requests(number, token, req.customer.id);
     res.json(requests);
   }),
 );
@@ -134,13 +117,7 @@ router.get(
   route(async (req, res) => {
     const number = Number(req.params.number);
     const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-    const eligible = await CustomerVisit.withSession(
-      number,
-      token,
-      req.customer.id,
-      (client, sessionId) =>
-        TableOrder.canCustomerReview(sessionId, CustomerVisit.deviceHash(token), client),
-    );
+    const eligible = await operations.reviewEligibility(number, token, req.customer.id);
     res.json({ eligible });
   }),
 );
@@ -149,34 +126,16 @@ router.post(
   '/tables/:number/reviews',
   route(async (req, res) => {
     const { productId, stars, reason } = req.body || {};
-    if (
-      !(
-        productId === null ||
-        (Number.isInteger(productId) && productId > 0 && productId <= 2147483647)
-      ) ||
-      !Number.isInteger(stars) ||
-      stars < 1 ||
-      stars > 5 ||
-      typeof reason !== 'string' ||
-      reason.trim().length < 1 ||
-      reason.trim().length > 2000
-    ) {
+    if (!isValidReview(productId, stars, reason)) {
       return res.status(400).json({ error: 'Select a rating from 1 to 5 and provide a reason' });
     }
     const number = Number(req.params.number);
     const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-    const sessionId = await CustomerVisit.sessionId(number, token, req.customer.id);
-    const review = await TableOrder.saveCustomerReview(
-      number,
-      sessionId,
-      CustomerVisit.deviceHash(token),
-      {
-        productId,
-        stars,
-        reason: reason.trim(),
-      },
-      req.customer.id,
-    );
+    const review = await operations.saveReview(number, token, req.customer.id, {
+      productId,
+      stars,
+      reason: reason.trim(),
+    });
     res.status(201).json(review);
   }),
 );
@@ -186,34 +145,7 @@ router.get(
   route(async (req, res) => {
     const number = Number(req.params.number);
     const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-    const result = await CustomerVisit.withSession(
-      number,
-      token,
-      req.customer.id,
-      async (client, sessionId) => {
-        const session = await TableOrder.activeForTable(number, client);
-        if (!session || session.id !== sessionId)
-          throw new AccessError(401, 'Customer access is required');
-        return {
-          tableNumber: session.tableNumber,
-          tableName: session.tableName,
-          openedAt: session.openedAt,
-          state: session.state,
-          items: session.items.map((item) => ({
-            id: item.id,
-            productId: item.productId,
-            name: item.name,
-            nameEs: item.nameEs,
-            unitPriceCents: item.unitPriceCents,
-            quantity: item.quantity,
-            paidQuantity: item.paidQuantity,
-          })),
-          totalCents: session.totalCents,
-          paidCents: session.paidCents,
-          balanceCents: session.balanceCents,
-        };
-      },
-    );
+    const result = await operations.session(number, token, req.customer.id);
     res.json(result);
   }),
 );

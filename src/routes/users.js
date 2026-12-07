@@ -1,12 +1,13 @@
 const express = require('express');
-const User = require('../models/User');
+const { createUserManagement } = require('../features/access/application/user-management');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
-const { parseId, parseUserInput } = require('../utils/access-input');
+const { parseId } = require('../features/access/domain/access-input');
 const { AccessError } = require('../utils/access-error');
 const sessionEvents = require('../utils/session-events');
 
 const router = express.Router();
 router.use(authenticateToken, requireAdmin);
+const users = createUserManagement({ sessionEvents });
 
 const handleError = (res, err, label) => {
   if (err instanceof AccessError) return res.status(err.status).json({ error: err.message });
@@ -18,19 +19,17 @@ const handleError = (res, err, label) => {
 
 router.get('/', async (req, res) => {
   try {
-    res.status(200).json(await User.findAllWithRoles());
+    res.status(200).json(await users.list());
   } catch (err) {
     handleError(res, err, 'List users');
   }
 });
 
 router.post('/', async (req, res) => {
-  const { email, roleId, password, error, ...profile } = parseUserInput(req.body, {
-    passwordRequired: true,
-  });
-  if (error) return res.status(400).json({ error });
   try {
-    res.status(201).json(await User.createWithRole(email, password, roleId, profile));
+    const result = await users.create(req.body);
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.status(201).json(result.user);
   } catch (err) {
     handleError(res, err, 'Create user');
   }
@@ -39,12 +38,10 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
-  const { email, roleId, password, error, ...profile } = parseUserInput(req.body, {
-    passwordRequired: false,
-  });
-  if (error) return res.status(400).json({ error });
   try {
-    res.status(200).json(await User.update(id, { email, roleId, password, ...profile }));
+    const result = await users.update(id, req.body);
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.status(200).json(result.user);
   } catch (err) {
     handleError(res, err, 'Update user');
   }
@@ -53,12 +50,8 @@ router.put('/:id', async (req, res) => {
 router.put('/:id/block', async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
-  if (id === req.userId)
-    return res.status(409).json({ error: 'You cannot block your own account' });
   try {
-    const user = await User.setBlocked(id, true);
-    sessionEvents.userBlocked(id);
-    res.status(200).json(user);
+    res.status(200).json(await users.block(id, req.userId));
   } catch (err) {
     handleError(res, err, 'Block user');
   }
@@ -68,7 +61,7 @@ router.delete('/:id/block', async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
   try {
-    res.status(200).json(await User.setBlocked(id, false));
+    res.status(200).json(await users.unblock(id));
   } catch (err) {
     handleError(res, err, 'Unblock user');
   }

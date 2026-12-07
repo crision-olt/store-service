@@ -106,6 +106,18 @@ npm run format:check
 `npm run format` applies the configured formatting; `npm run format:check`
 reports files that need formatting without changing them.
 
+### Backend architecture
+
+Feature-specific code lives under `src/features/`. HTTP routes in `src/routes/`
+handle transport and authentication and delegate feature logic to application
+operations. Domain modules contain feature rules and input validation, while
+infrastructure modules handle persistence and external services. Simpler
+features use only the layers they need.
+
+Existing model and utility entry points remain available for shared consumers.
+Database transactions, event handling and authentication middleware remain
+shared where multiple features depend on them.
+
 ### Existing product databases
 
 Before starting the updated service on a database created before product archiving,
