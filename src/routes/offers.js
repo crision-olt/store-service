@@ -10,7 +10,9 @@ const toOffer = ({ minimum_distinct_products, name_es, ...row }) => ({
   ...row,
   nameEs: row.nameEs ?? name_es ?? null,
   amount: Number(row.amount),
-  ...(minimum_distinct_products === null ? {} : { minimumDistinctProducts: minimum_distinct_products })
+  ...(minimum_distinct_products === null
+    ? {}
+    : { minimumDistinctProducts: minimum_distinct_products }),
 });
 
 router.get('/', async (req, res, next) => {
@@ -42,17 +44,34 @@ async function save(req, res, next) {
   if (kind !== 'menu' && kind !== 'promotion') {
     return res.status(400).json({ error: 'Kind must be menu or promotion' });
   }
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || Math.round(amount * 100) / 100 !== amount ||
-      (kind === 'menu' ? amount < 0 || amount > 99999999.99 : amount <= 0 || amount > 100)) {
-    return res.status(400).json({ error: 'Enter a valid menu price or promotion percentage with up to two decimals' });
+  if (
+    typeof amount !== 'number' ||
+    !Number.isFinite(amount) ||
+    Math.round(amount * 100) / 100 !== amount ||
+    (kind === 'menu' ? amount < 0 || amount > 99999999.99 : amount <= 0 || amount > 100)
+  ) {
+    return res
+      .status(400)
+      .json({ error: 'Enter a valid menu price or promotion percentage with up to two decimals' });
   }
-  if (!Array.isArray(productIds) || productIds.length === 0 || productIds.length > 100 ||
-      !productIds.every(isId) || new Set(productIds).size !== productIds.length) {
+  if (
+    !Array.isArray(productIds) ||
+    productIds.length === 0 ||
+    productIds.length > 100 ||
+    !productIds.every(isId) ||
+    new Set(productIds).size !== productIds.length
+  ) {
     return res.status(400).json({ error: 'Select between 1 and 100 distinct products' });
   }
-  if (minimumDistinctProducts !== null &&
-      (kind !== 'promotion' || !isId(minimumDistinctProducts) || minimumDistinctProducts > productIds.length)) {
-    return res.status(400).json({ error: 'The promotion minimum must be between 1 and the number of eligible products' });
+  if (
+    minimumDistinctProducts !== null &&
+    (kind !== 'promotion' ||
+      !isId(minimumDistinctProducts) ||
+      minimumDistinctProducts > productIds.length)
+  ) {
+    return res.status(400).json({
+      error: 'The promotion minimum must be between 1 and the number of eligible products',
+    });
   }
   const ids = [...productIds].sort((a, b) => a - b);
   try {
@@ -60,22 +79,24 @@ async function save(req, res, next) {
     try {
       await client.query('BEGIN');
       const values = [name.trim(), nameEs.trim(), kind, amount, minimumDistinctProducts];
-      const { rows: [offer] } = editing
+      const {
+        rows: [offer],
+      } = editing
         ? await client.query(
-          'UPDATE offers SET name = $1, name_es = $2, kind = $3, amount = $4, minimum_distinct_products = $5 WHERE id = $6 RETURNING *',
-          [...values, id]
-        )
+            'UPDATE offers SET name = $1, name_es = $2, kind = $3, amount = $4, minimum_distinct_products = $5 WHERE id = $6 RETURNING *',
+            [...values, id],
+          )
         : await client.query(
-          'INSERT INTO offers (name, name_es, kind, amount, minimum_distinct_products) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-          values
-        );
+            'INSERT INTO offers (name, name_es, kind, amount, minimum_distinct_products) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+            values,
+          );
       if (!offer) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Offer not found' });
       }
       const products = await client.query(
         'SELECT id FROM products WHERE id = ANY($1::integer[]) AND archived_at IS NULL ORDER BY id FOR SHARE',
-        [ids]
+        [ids],
       );
       if (products.rows.length !== ids.length) {
         await client.query('ROLLBACK');
@@ -84,7 +105,7 @@ async function save(req, res, next) {
       if (editing) await client.query('DELETE FROM offer_products WHERE offer_id = $1', [offer.id]);
       await client.query(
         'INSERT INTO offer_products (offer_id, product_id) SELECT $1, id FROM unnest($2::integer[]) AS selected(id)',
-        [offer.id, ids]
+        [offer.id, ids],
       );
       await client.query('COMMIT');
       return res.status(editing ? 200 : 201).json(toOffer({ ...offer, productIds: ids }));

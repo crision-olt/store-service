@@ -9,7 +9,10 @@ function fakeRedis() {
     const client = new EventEmitter();
     client.isReady = false;
     client.duplicate = () => fakeClient();
-    client.connect = async () => { client.isReady = true; client.emit('ready'); };
+    client.connect = async () => {
+      client.isReady = true;
+      client.emit('ready');
+    };
     client.publish = async (channel, message) => {
       for (const receive of subscriptions.get(channel) || []) receive(message);
     };
@@ -18,7 +21,10 @@ function fakeRedis() {
   function fakeClient() {
     const client = new EventEmitter();
     client.isReady = false;
-    client.connect = async () => { client.isReady = true; client.emit('ready'); };
+    client.connect = async () => {
+      client.isReady = true;
+      client.emit('ready');
+    };
     client.subscribe = async (channel, receive) => {
       if (!subscriptions.has(channel)) subscriptions.set(channel, []);
       subscriptions.get(channel).push(receive);
@@ -30,14 +36,15 @@ function fakeRedis() {
 test('Redis distributes events to other instances without duplicating local delivery', async () => {
   const createClient = fakeRedis();
   const delivered = [[], []];
-  const create = (index) => createSessionEvents({
-    createClient,
-    instanceId: String(index),
-    sessions: {
-      broadcast: (event) => delivered[index].push(event),
-      closeUser: (id) => delivered[index].push(`blocked:${id}`),
-    },
-  });
+  const create = (index) =>
+    createSessionEvents({
+      createClient,
+      instanceId: String(index),
+      sessions: {
+        broadcast: (event) => delivered[index].push(event),
+        closeUser: (id) => delivered[index].push(`blocked:${id}`),
+      },
+    });
   const first = create(0);
   const second = create(1);
   await first.start('redis://localhost');
@@ -71,7 +78,9 @@ test('subscriber recovery refreshes local SSE clients without republishing or no
   publisher.duplicate = () => subscriber;
   const delivered = [];
   let publishes = 0;
-  publisher.publish = async () => { publishes += 1; };
+  publisher.publish = async () => {
+    publishes += 1;
+  };
   const events = createSessionEvents({
     createClient: () => publisher,
     sessions: {
@@ -131,7 +140,9 @@ test('a publish failure is logged without undoing local delivery', async () => {
   const delivered = [];
   const createClient = fakeRedis();
   const client = createClient();
-  client.publish = async () => { throw new Error('Redis unavailable'); };
+  client.publish = async () => {
+    throw new Error('Redis unavailable');
+  };
   const events = createSessionEvents({
     createClient: () => client,
     sessions: {

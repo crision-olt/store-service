@@ -42,13 +42,21 @@ async function save(req, res, next) {
   if (kind !== 'percentage' && kind !== 'fixed_amount') {
     return res.status(400).json({ error: 'Discount type must be percentage or fixed_amount' });
   }
-  if (!Array.isArray(roleIds) || roleIds.length === 0 || roleIds.length > 100 ||
-      !roleIds.every(isId) || new Set(roleIds).size !== roleIds.length) {
+  if (
+    !Array.isArray(roleIds) ||
+    roleIds.length === 0 ||
+    roleIds.length > 100 ||
+    !roleIds.every(isId) ||
+    new Set(roleIds).size !== roleIds.length
+  ) {
     return res.status(400).json({ error: 'Select between 1 and 100 distinct roles' });
   }
-  if (typeof amount !== 'number' || !Number.isFinite(amount) ||
-      Math.round(amount * 100) / 100 !== amount ||
-      (kind === 'percentage' ? amount <= 0 || amount > 100 : amount <= 0 || amount > 99999999.99)) {
+  if (
+    typeof amount !== 'number' ||
+    !Number.isFinite(amount) ||
+    Math.round(amount * 100) / 100 !== amount ||
+    (kind === 'percentage' ? amount <= 0 || amount > 100 : amount <= 0 || amount > 99999999.99)
+  ) {
     return res.status(400).json({ error: 'Enter a valid discount amount with up to two decimals' });
   }
 
@@ -59,7 +67,7 @@ async function save(req, res, next) {
       await client.query('BEGIN');
       const roles = await client.query(
         'SELECT id FROM roles WHERE id = ANY($1::integer[]) ORDER BY id FOR SHARE',
-        [selectedRoleIds]
+        [selectedRoleIds],
       );
       if (roles.rows.length !== selectedRoleIds.length) {
         await client.query('ROLLBACK');
@@ -67,27 +75,32 @@ async function save(req, res, next) {
       }
 
       const values = [name.trim(), nameEs.trim(), kind, amount];
-      const { rows: [discount] } = editing
+      const {
+        rows: [discount],
+      } = editing
         ? await client.query(
-          'UPDATE discounts SET name = $1, name_es = $2, kind = $3, amount = $4 WHERE id = $5 RETURNING *',
-          [...values, id]
-        )
+            'UPDATE discounts SET name = $1, name_es = $2, kind = $3, amount = $4 WHERE id = $5 RETURNING *',
+            [...values, id],
+          )
         : await client.query(
-          'INSERT INTO discounts (name, name_es, kind, amount) VALUES ($1, $2, $3, $4) RETURNING *',
-          values
-        );
+            'INSERT INTO discounts (name, name_es, kind, amount) VALUES ($1, $2, $3, $4) RETURNING *',
+            values,
+          );
       if (!discount) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Discount not found' });
       }
 
-      if (editing) await client.query('DELETE FROM discount_roles WHERE discount_id = $1', [discount.id]);
+      if (editing)
+        await client.query('DELETE FROM discount_roles WHERE discount_id = $1', [discount.id]);
       await client.query(
         'INSERT INTO discount_roles (discount_id, role_id) SELECT $1, id FROM unnest($2::integer[]) AS selected(id)',
-        [discount.id, selectedRoleIds]
+        [discount.id, selectedRoleIds],
       );
       await client.query('COMMIT');
-      return res.status(editing ? 200 : 201).json(toDiscount({ ...discount, roleIds: selectedRoleIds }));
+      return res
+        .status(editing ? 200 : 201)
+        .json(toDiscount({ ...discount, roleIds: selectedRoleIds }));
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;

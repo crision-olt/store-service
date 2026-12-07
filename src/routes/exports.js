@@ -8,17 +8,30 @@ const { exportRows, ExportInputError } = require('../utils/export-rows');
 const router = express.Router();
 
 router.post('/xlsx', authenticateToken, async (req, res) => {
-  if (!req.is('application/json') || ![undefined, 'identity'].includes(req.headers['content-encoding'])) {
-    return res.status(415).json({ error: 'Send uncompressed application/json containing an array of row arrays' });
+  if (
+    !req.is('application/json') ||
+    ![undefined, 'identity'].includes(req.headers['content-encoding'])
+  ) {
+    return res
+      .status(415)
+      .json({ error: 'Send uncompressed application/json containing an array of row arrays' });
   }
   const requestedFilename = req.query.filename ?? 'export.xlsx';
-  if (typeof requestedFilename !== 'string' || Buffer.byteLength(requestedFilename) > 200 ||
-      !requestedFilename.trim() || /^[.]{1,2}$/.test(requestedFilename.trim()) ||
-      /[\\/\u0000-\u001F\u007F]/.test(requestedFilename)) {
-    return res.status(400).json({ error: 'Filename must be a non-empty name of at most 200 UTF-8 bytes, without paths or control characters' });
+  if (
+    typeof requestedFilename !== 'string' ||
+    Buffer.byteLength(requestedFilename) > 200 ||
+    !requestedFilename.trim() ||
+    /^[.]{1,2}$/.test(requestedFilename.trim()) ||
+    /[\\/\u0000-\u001F\u007F]/.test(requestedFilename)
+  ) {
+    return res.status(400).json({
+      error:
+        'Filename must be a non-empty name of at most 200 UTF-8 bytes, without paths or control characters',
+    });
   }
   const filename = /\.xlsx$/i.test(requestedFilename.trim())
-    ? requestedFilename.trim() : `${requestedFilename.trim()}.xlsx`;
+    ? requestedFilename.trim()
+    : `${requestedFilename.trim()}.xlsx`;
   const rows = exportRows(req);
   const onClose = () => {
     if (!res.writableFinished) req.destroy();
@@ -35,21 +48,27 @@ router.post('/xlsx', authenticateToken, async (req, res) => {
       styleIdFunc: (_value, _column, row) => {
         if (hasHeader && row === 0) return 1;
         return (row - Number(hasHeader)) % 2 === 1 ? 2 : 0;
-      }
+      },
     });
-    workbook.addRows((async function* () {
-      if (!first.done) yield first.value.cells;
-      for await (const row of rows) yield row.cells;
-    })());
+    workbook.addRows(
+      (async function* () {
+        if (!first.done) yield first.value.cells;
+        for await (const row of rows) yield row.cells;
+      })(),
+    );
     res.attachment(filename).set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
-      'Access-Control-Expose-Headers': 'Content-Disposition'
+      'Access-Control-Expose-Headers': 'Content-Disposition',
     });
     await pipeline(Readable.fromWeb(workbook.getStream()), res);
   } catch (error) {
-    if (req.aborted && ['ECONNRESET', 'ABORT_ERR', 'ERR_STREAM_PREMATURE_CLOSE'].includes(error.code)) return;
+    if (
+      req.aborted &&
+      ['ECONNRESET', 'ABORT_ERR', 'ERR_STREAM_PREMATURE_CLOSE'].includes(error.code)
+    )
+      return;
     console.error('Excel export error:', error);
     if (res.destroyed) return;
     if (res.headersSent) {
@@ -58,9 +77,12 @@ router.post('/xlsx', authenticateToken, async (req, res) => {
     }
     res.removeHeader('Content-Disposition');
     res.removeHeader('Content-Type');
-    res.status(error instanceof ExportInputError ? error.status : 500)
+    res
+      .status(error instanceof ExportInputError ? error.status : 500)
       .set('Connection', 'close')
-      .json({ error: error instanceof ExportInputError ? error.message : 'Failed to generate Excel file' });
+      .json({
+        error: error instanceof ExportInputError ? error.message : 'Failed to generate Excel file',
+      });
   } finally {
     res.off('close', onClose);
     await rows.return();

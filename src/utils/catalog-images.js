@@ -19,7 +19,9 @@ function publicImageOrigins() {
   const aliases = process.env.CATALOG_IMAGE_PUBLIC_ALIASES;
   return new Set([
     primary,
-    ...(aliases ? aliases.split(',').map(value => parseOrigin(value.trim(), 'CATALOG_IMAGE_PUBLIC_ALIASES')) : []),
+    ...(aliases
+      ? aliases.split(',').map((value) => parseOrigin(value.trim(), 'CATALOG_IMAGE_PUBLIC_ALIASES'))
+      : []),
   ]);
 }
 
@@ -40,17 +42,23 @@ function publicImageId(imageUrl, origins = publicImageOrigins()) {
   } catch {
     return null;
   }
-  const match = pathname.match(/^\/images\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
+  const match = pathname.match(
+    /^\/images\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i,
+  );
   return match ? match[1] : null;
 }
 
 async function lockAndValidateImage(client, imageUrl) {
   if (!imageUrl) return;
   const id = publicImageId(imageUrl);
-  const lock = await client.query('SELECT singleton FROM catalog_image_storage WHERE singleton = true FOR SHARE');
+  const lock = await client.query(
+    'SELECT singleton FROM catalog_image_storage WHERE singleton = true FOR SHARE',
+  );
   if (!lock.rows.length) throw new Error('Image storage counter is missing');
   if (id) {
-    const reclaimed = await client.query('SELECT id FROM catalog_image_reclaimed WHERE id = $1', [id]);
+    const reclaimed = await client.query('SELECT id FROM catalog_image_reclaimed WHERE id = $1', [
+      id,
+    ]);
     if (reclaimed.rows.length) {
       const error = new Error('The selected image was removed to free storage. Upload it again.');
       error.code = 'IMAGE_RECLAIMED';
@@ -71,7 +79,9 @@ async function reclaimImages(client, requiredBytes) {
     const id = publicImageId(value, origins);
     if (id) referenced.add(id.toLowerCase());
   }
-  const images = await client.query('SELECT id, octet_length(content) AS size FROM catalog_images ORDER BY created_at, id');
+  const images = await client.query(
+    'SELECT id, octet_length(content) AS size FROM catalog_images ORDER BY created_at, id',
+  );
   const ids = [];
   let freed = 0;
   for (const image of images.rows) {
@@ -81,9 +91,22 @@ async function reclaimImages(client, requiredBytes) {
     if (freed >= requiredBytes) break;
   }
   if (freed < requiredBytes) return;
-  await client.query('INSERT INTO catalog_image_reclaimed (id) SELECT id FROM catalog_images WHERE id = ANY($1::uuid[])', [ids]);
+  await client.query(
+    'INSERT INTO catalog_image_reclaimed (id) SELECT id FROM catalog_images WHERE id = ANY($1::uuid[])',
+    [ids],
+  );
   await client.query('DELETE FROM catalog_images WHERE id = ANY($1::uuid[])', [ids]);
-  await client.query('UPDATE catalog_image_storage SET used_bytes = used_bytes - $1 WHERE singleton = true', [freed]);
+  await client.query(
+    'UPDATE catalog_image_storage SET used_bytes = used_bytes - $1 WHERE singleton = true',
+    [freed],
+  );
 }
 
-module.exports = { maxImageBytes, maxStorageBytes, validateClientOrigin, publicImageId, lockAndValidateImage, reclaimImages };
+module.exports = {
+  maxImageBytes,
+  maxStorageBytes,
+  validateClientOrigin,
+  publicImageId,
+  lockAndValidateImage,
+  reclaimImages,
+};

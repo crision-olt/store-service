@@ -35,11 +35,15 @@ async function checkStatus() {
         console.error('Redis health check failed:', error);
         return 'down';
       }),
-    ]).then(([database, redis]) => {
-      cachedStatus = { service: 'up', database, redis };
-      cachedUntil = Date.now() + 5000;
-      return cachedStatus;
-    }).finally(() => { statusProbe = undefined; });
+    ])
+      .then(([database, redis]) => {
+        cachedStatus = { service: 'up', database, redis };
+        cachedUntil = Date.now() + 5000;
+        return cachedStatus;
+      })
+      .finally(() => {
+        statusProbe = undefined;
+      });
   }
   return statusProbe;
 }

@@ -12,34 +12,36 @@ This is a source-level comparison of the whole application, not a runtime
 integration guarantee. A missing screen does not necessarily mean a feature
 needs one.
 
-| Area | Frontend | Service and differences |
-| --- | --- | --- |
-| Staff authentication | Registration, sign-in, sign-out and blocked-session handling. | Staff sessions and administrator approval for new registrations. |
-| Users and access | User management, roles and permission definitions. | Administrator-only user management and role/permission changes; permission definitions are not general action enforcement. |
-| Products and categories | Search, filtering, create, edit, archive, category and subcategory management. | Paginated product and category APIs. `GET /products/:id` is not used by the frontend. Neither side provides product restore. |
-| Catalog images | Upload and edit product, category and subcategory images. | Validates, stores and serves uploads; also accepts external image URLs. |
-| Allergens | Read-only allergen reference and product assignments. | Allergen catalog and product-allergen storage. |
-| Menus and promotions | Create/edit definitions and preview prices. | Stores definitions; neither side applies them to table orders. |
-| Invoice discounts | Create/edit definitions and eligible roles. | Stores definitions; neither side applies them to invoices. |
-| Tables, zones and maps | Configure tables and zones; place and edit zone-map elements. | Stores table, zone and map configuration and validates changes. |
-| Staff ordering | Select staff, add/decrease items, close tables and review invoices. | Stores audited orders and receipts; `GET /ordering/invoices/:id` is not used by the frontend, which uses the invoice list. |
-| Payments | Payment transport and a mutation hook exist, but the ordering screen has no payment controls. | Records full, equal-split and itemized payments; no payment-provider integration. |
-| Customer ordering | Public menu, Google sign-in, PIN access, requests, order/payment totals and reviews. | Separate customer sessions, table access, requests, reviews and abuse limits. |
-| Table QR printing | Preview permanent customer ordering QR codes for every configured table at `/table-qr`; print or save as PDF using the browser. | Uses the existing table list; no PDF endpoint or visit PIN is needed. |
-| Customer moderation | Staff approve/reject requests, reset PINs, view reviews on `/customer-reviews` and block/unblock customers. | Provides those operations. `GET /ordering/tables/:number/requests` is unused by the frontend, which uses the aggregate inbox. |
-| Excel export | Exports the filtered product-table snapshot. | Generates XLSX from submitted rows; it does not independently query the product catalog for this export. |
-| Service status and events | Displays connection status and responds to staff session and ordering events. | Exposes status and event streams; the simpler `GET /health` liveness endpoint is for infrastructure, not the status UI. |
-| Browser presentation | Fullscreen maps, language preference, table virtualization and other interaction state. | These are client-side capabilities rather than missing service endpoints. |
+| Area                      | Frontend                                                                                                                        | Service and differences                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Staff authentication      | Registration, sign-in, sign-out and blocked-session handling.                                                                   | Staff sessions and administrator approval for new registrations.                                                              |
+| Users and access          | User management, roles and permission definitions.                                                                              | Administrator-only user management and role/permission changes; permission definitions are not general action enforcement.    |
+| Products and categories   | Search, filtering, create, edit, archive, category and subcategory management.                                                  | Paginated product and category APIs. `GET /products/:id` is not used by the frontend. Neither side provides product restore.  |
+| Catalog images            | Upload and edit product, category and subcategory images.                                                                       | Validates, stores and serves uploads; also accepts external image URLs.                                                       |
+| Allergens                 | Read-only allergen reference and product assignments.                                                                           | Allergen catalog and product-allergen storage.                                                                                |
+| Menus and promotions      | Create/edit definitions and preview prices.                                                                                     | Stores definitions; neither side applies them to table orders.                                                                |
+| Invoice discounts         | Create/edit definitions and eligible roles.                                                                                     | Stores definitions; neither side applies them to invoices.                                                                    |
+| Tables, zones and maps    | Configure tables and zones; place and edit zone-map elements.                                                                   | Stores table, zone and map configuration and validates changes.                                                               |
+| Staff ordering            | Select staff, add/decrease items, close tables and review invoices.                                                             | Stores audited orders and receipts; `GET /ordering/invoices/:id` is not used by the frontend, which uses the invoice list.    |
+| Payments                  | Payment transport and a mutation hook exist, but the ordering screen has no payment controls.                                   | Records full, equal-split and itemized payments; no payment-provider integration.                                             |
+| Customer ordering         | Public menu, Google sign-in, PIN access, requests, order/payment totals and reviews.                                            | Separate customer sessions, table access, requests, reviews and abuse limits.                                                 |
+| Table QR printing         | Preview permanent customer ordering QR codes for every configured table at `/table-qr`; print or save as PDF using the browser. | Uses the existing table list; no PDF endpoint or visit PIN is needed.                                                         |
+| Customer moderation       | Staff approve/reject requests, reset PINs, view reviews on `/customer-reviews` and block/unblock customers.                     | Provides those operations. `GET /ordering/tables/:number/requests` is unused by the frontend, which uses the aggregate inbox. |
+| Excel export              | Exports the filtered product-table snapshot.                                                                                    | Generates XLSX from submitted rows; it does not independently query the product catalog for this export.                      |
+| Service status and events | Displays connection status and responds to staff session and ordering events.                                                   | Exposes status and event streams; the simpler `GET /health` liveness endpoint is for infrastructure, not the status UI.       |
+| Browser presentation      | Fullscreen maps, language preference, table virtualization and other interaction state.                                         | These are client-side capabilities rather than missing service endpoints.                                                     |
 
 ## Setup
 
 1. **Install dependencies:**
+
    ```bash
    npm install
    ```
 
 2. **Setup PostgreSQL:**
    Run these scripts once on a new database.
+
    ```bash
    createdb auth_sso
    psql -v ON_ERROR_STOP=1 auth_sso -f sql/init.sql
@@ -60,10 +62,12 @@ needs one.
    ```
 
 3. **Configure environment:**
+
    ```bash
    cp .env.example .env
    # Set STORE_DB_CONNECTION, JWT_SECRET, CUSTOMER_VISIT_SECRET, GOOGLE_CLIENT_ID and CATALOG_IMAGE_PUBLIC_URL in .env
    ```
+
    `AUTH_FRONTEND_URL` is the browser origin allowed by CORS (local Vite:
    `http://localhost:5173`), not the API URL.
    `CATALOG_IMAGE_PUBLIC_URL` must be the same public service origin as the
@@ -88,6 +92,19 @@ The API listens on `http://localhost:3000` by default. In the
 frontend, set `AUTH_SERVICE_URL` to that origin
 or update it if you change `PORT`. Use the same hostname for both apps
 (`localhost`, not a mix of `localhost` and `127.0.0.1`) for the session cookie.
+
+### Code quality
+
+Run Oxlint and Oxfmt with:
+
+```bash
+npm run lint
+npm run format
+npm run format:check
+```
+
+`npm run format` applies the configured formatting; `npm run format:check`
+reports files that need formatting without changing them.
 
 ### Existing product databases
 
@@ -350,42 +367,42 @@ payments cannot necessarily be attributed to individual items.
 
 All `/ordering` endpoints require the existing authenticated session:
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /ordering/staff` | Active staff choices (`id`, `email`) |
-| `GET /ordering/sessions` | Open tables, order additions, payments and balances |
-| `GET /ordering/events` | Server-sent notifications when active orders change |
-| `POST /ordering/tables/:number/items` | Add a product and snapshot its current name and price |
-| `POST /ordering/tables/:number/items/:id/decrease` | Remove one unpaid unit from an order line |
-| `POST /ordering/tables/:number/payments` | Record a payment; close automatically when the balance reaches zero |
-| `POST /ordering/tables/:number/close` | Close an order and save its invoice without recording a payment |
-| `GET /ordering/invoices` | Latest 50 closed sessions; use `?before=<last-id>` for older invoices |
-| `GET /ordering/invoices/:id` | A complete historical receipt |
-| `POST /ordering/tables/:number/visit/reset` | Reset the customer PIN and revoke visit access |
-| `GET /ordering/customer-requests` | List pending requests across tables |
-| `GET /ordering/tables/:number/requests` | List pending requests for one table |
-| `POST /ordering/tables/:number/requests/:id/approve` | Approve a request and add it to the order |
-| `POST /ordering/tables/:number/requests/:id/reject` | Reject a request |
-| `GET /ordering/customer-reviews` | List recent customer reviews |
-| `GET /ordering/customers` | List customer accounts |
-| `PUT /ordering/customers/:id/block` | Block a customer account |
-| `DELETE /ordering/customers/:id/block` | Unblock a customer account |
+| Endpoint                                             | Purpose                                                               |
+| ---------------------------------------------------- | --------------------------------------------------------------------- |
+| `GET /ordering/staff`                                | Active staff choices (`id`, `email`)                                  |
+| `GET /ordering/sessions`                             | Open tables, order additions, payments and balances                   |
+| `GET /ordering/events`                               | Server-sent notifications when active orders change                   |
+| `POST /ordering/tables/:number/items`                | Add a product and snapshot its current name and price                 |
+| `POST /ordering/tables/:number/items/:id/decrease`   | Remove one unpaid unit from an order line                             |
+| `POST /ordering/tables/:number/payments`             | Record a payment; close automatically when the balance reaches zero   |
+| `POST /ordering/tables/:number/close`                | Close an order and save its invoice without recording a payment       |
+| `GET /ordering/invoices`                             | Latest 50 closed sessions; use `?before=<last-id>` for older invoices |
+| `GET /ordering/invoices/:id`                         | A complete historical receipt                                         |
+| `POST /ordering/tables/:number/visit/reset`          | Reset the customer PIN and revoke visit access                        |
+| `GET /ordering/customer-requests`                    | List pending requests across tables                                   |
+| `GET /ordering/tables/:number/requests`              | List pending requests for one table                                   |
+| `POST /ordering/tables/:number/requests/:id/approve` | Approve a request and add it to the order                             |
+| `POST /ordering/tables/:number/requests/:id/reject`  | Reject a request                                                      |
+| `GET /ordering/customer-reviews`                     | List recent customer reviews                                          |
+| `GET /ordering/customers`                            | List customer accounts                                                |
+| `PUT /ordering/customers/:id/block`                  | Block a customer account                                              |
+| `DELETE /ordering/customers/:id/block`               | Unblock a customer account                                            |
 
 Customer endpoints are separate from staff authentication. Table routes require
 a customer session; all except `/access` also require a table access token.
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /customer/menu` | Public product menu |
-| `POST /customer/auth/google` | Verify a Google credential and start a customer session |
-| `GET /customer/auth/me` | Read the current customer session |
-| `POST /customer/auth/logout` | End the current customer session |
-| `POST /customer/tables/:number/access` | Enter or set a PIN and obtain table access |
-| `GET /customer/tables/:number/session` | View the table order and totals |
-| `GET /customer/tables/:number/requests` | View the table's requests |
-| `POST /customer/tables/:number/requests` | Request an item for staff approval |
-| `GET /customer/tables/:number/reviews/eligibility` | Check review eligibility |
-| `POST /customer/tables/:number/reviews` | Submit a product or restaurant review |
+| Endpoint                                           | Purpose                                                 |
+| -------------------------------------------------- | ------------------------------------------------------- |
+| `GET /customer/menu`                               | Public product menu                                     |
+| `POST /customer/auth/google`                       | Verify a Google credential and start a customer session |
+| `GET /customer/auth/me`                            | Read the current customer session                       |
+| `POST /customer/auth/logout`                       | End the current customer session                        |
+| `POST /customer/tables/:number/access`             | Enter or set a PIN and obtain table access              |
+| `GET /customer/tables/:number/session`             | View the table order and totals                         |
+| `GET /customer/tables/:number/requests`            | View the table's requests                               |
+| `POST /customer/tables/:number/requests`           | Request an item for staff approval                      |
+| `GET /customer/tables/:number/reviews/eligibility` | Check review eligibility                                |
+| `POST /customer/tables/:number/reviews`            | Submit a product or restaurant review                   |
 
 Item additions accept `{ "staffId": 2, "productId": 1, "quantity": 1,
 "sessionId": null, "version": 0 }` for an empty table. The first addition opens
@@ -448,8 +465,7 @@ overwriting another edit (`409` means reload).
 Items contain a unique `id`, `kind` (`table`, `bar`, or `wall`), integer `x`,
 `y`, `width`, and `height`. Table items also contain `tableNumber`, unique within
 the map and assigned to that zone. Coordinates must fit that zone's canvas.
-Optional `width` and `height` must be supplied together as integers from 320 to
-10000. The default is 2000 x 1400; non-default dimensions are returned by GET
+Optional `width` and `height` must be supplied together as integers from 320 to 10000. The default is 2000 x 1400; non-default dimensions are returned by GET
 and PUT. Omitting dimensions on PUT preserves the existing map size, supporting
 older clients. Resizing never moves items; sizes that clip items return `400`
 without changing the layout or version.
@@ -516,11 +532,11 @@ Authenticated clients receive instant sign-out notifications over Server-Sent Ev
 2. The server responds with `Content-Type: text/event-stream`, flushes `: connected`, and registers the stream in memory (`src/utils/sessions.js`), sending `: ping` every 25 seconds.
 3. When an administrator calls `PUT /users/:id/block`, the service writes `event: blocked` with `data: {}` to every open stream for that user and closes them.
 
-| Requirement | Detail |
-|-------------|--------|
-| Authentication | Valid `token` cookie (`httpOnly`, `SameSite=Lax`); unauthenticated or blocked users receive `401`. |
-| Reverse proxies | Must not buffer or close idle SSE streams (`X-Accel-Buffering: no` is set on the response). |
-| Scaling | Open streams remain in memory per instance. Set `REDIS_URL` on every instance to distribute notifications using Redis Pub/Sub. |
+| Requirement     | Detail                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Authentication  | Valid `token` cookie (`httpOnly`, `SameSite=Lax`); unauthenticated or blocked users receive `401`.                             |
+| Reverse proxies | Must not buffer or close idle SSE streams (`X-Accel-Buffering: no` is set on the response).                                    |
+| Scaling         | Open streams remain in memory per instance. Set `REDIS_URL` on every instance to distribute notifications using Redis Pub/Sub. |
 
 Ordering uses `GET /ordering/events` with the same authentication and heartbeat.
 After a committed order addition, reduction, payment or closure, the service

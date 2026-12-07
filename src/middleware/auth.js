@@ -31,7 +31,8 @@ const authenticateToken = async (req, res, next) => {
 
 const requireAdmin = async (req, res, next) => {
   try {
-    if (!(await User.isAdmin(req.userId))) return res.status(403).json({ error: 'Administrator access is required' });
+    if (!(await User.isAdmin(req.userId)))
+      return res.status(403).json({ error: 'Administrator access is required' });
     next();
   } catch (error) {
     console.error('Administrator check error:', error);

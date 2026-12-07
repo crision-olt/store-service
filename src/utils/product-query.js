@@ -16,11 +16,19 @@ const PRODUCT_COLUMNS = `id, name, description, sku,
   ARRAY(SELECT allergen_id FROM product_allergens WHERE product_id = products.id ORDER BY allergen_id) AS "allergenIds"`;
 
 const LIST_PARAMS = [
-  'search', 'category', 'subcategory', 'minPrice', 'maxPrice', 'sortBy', 'sortOrder', 'page', 'pageSize'
+  'search',
+  'category',
+  'subcategory',
+  'minPrice',
+  'maxPrice',
+  'sortBy',
+  'sortOrder',
+  'page',
+  'pageSize',
 ];
 
 const first = (value) => (Array.isArray(value) ? value[0] : value);
-const queryValues = (value) => value === undefined ? [] : Array.isArray(value) ? value : [value];
+const queryValues = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
 const parseNumber = (raw, name) => {
   const value = Number(raw);
@@ -42,13 +50,15 @@ const escapeLike = (term) => term.replace(/[\\%_]/g, '\\$&');
 
 const parseImageUrl = (value) => {
   if (value === undefined || value === null) return { value };
-  const error = 'imageUrl must be an HTTP(S) URL without credentials, at most 2048 characters, or null';
+  const error =
+    'imageUrl must be an HTTP(S) URL without credentials, at most 2048 characters, or null';
   if (typeof value !== 'string' || value.trim().length > 2048) return { error };
   const trimmed = value.trim();
   if (!trimmed) return { value: null };
   try {
     const url = new URL(trimmed);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return { error };
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+      return { error };
   } catch {
     return { error };
   }
@@ -66,12 +76,14 @@ const parseListQuery = (query = {}) => {
     sortBy: 'created_at',
     sortOrder: 'desc',
     page: 1,
-    pageSize: DEFAULT_PAGE_SIZE
+    pageSize: DEFAULT_PAGE_SIZE,
   };
 
   // Express parses `a[b]=c` into objects; every supported param must be a plain string.
   for (const name of LIST_PARAMS) {
-    const rawValues = ['category', 'subcategory'].includes(name) ? queryValues(query[name]) : [first(query[name])];
+    const rawValues = ['category', 'subcategory'].includes(name)
+      ? queryValues(query[name])
+      : [first(query[name])];
     if (rawValues.some((raw) => raw !== undefined && typeof raw !== 'string')) {
       return { error: `${name} must be a string` };
     }
@@ -156,7 +168,7 @@ const buildListQuery = (filters) => {
   if (filters.search) {
     const placeholder = param(`%${escapeLike(filters.search)}%`);
     conditions.push(
-      `(name ILIKE ${placeholder} OR name_es ILIKE ${placeholder} OR sku ILIKE ${placeholder} OR description ILIKE ${placeholder})`
+      `(name ILIKE ${placeholder} OR name_es ILIKE ${placeholder} OR sku ILIKE ${placeholder} OR description ILIKE ${placeholder})`,
     );
   }
   for (const name of ['category', 'subcategory']) {
@@ -172,11 +184,14 @@ const buildListQuery = (filters) => {
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const direction = filters.sortOrder === 'asc' ? 'ASC' : 'DESC';
-  const sortColumn = filters.sortBy === 'category'
-    ? '(SELECT name FROM categories WHERE id = products.category_id)'
-    : filters.sortBy === 'subcategory'
-      ? '(SELECT name FROM subcategories WHERE id = products.subcategory_id)'
-      : SORTABLE_COLUMNS.includes(filters.sortBy) ? filters.sortBy : 'created_at';
+  const sortColumn =
+    filters.sortBy === 'category'
+      ? '(SELECT name FROM categories WHERE id = products.category_id)'
+      : filters.sortBy === 'subcategory'
+        ? '(SELECT name FROM subcategories WHERE id = products.subcategory_id)'
+        : SORTABLE_COLUMNS.includes(filters.sortBy)
+          ? filters.sortBy
+          : 'created_at';
 
   const countValues = [...values];
   const limit = param(filters.pageSize);
@@ -188,8 +203,8 @@ const buildListQuery = (filters) => {
       text:
         `SELECT ${PRODUCT_COLUMNS} FROM products ${where} ` +
         `ORDER BY ${sortColumn} ${direction}, id ${direction} LIMIT ${limit} OFFSET ${offset}`,
-      values
-    }
+      values,
+    },
   };
 };
 
@@ -212,7 +227,11 @@ const parseProductInput = (body) => {
   const image = parseImageUrl(body.imageUrl);
   if (image.error) return { error: image.error };
   if (image.value !== undefined) product.imageUrl = image.value;
-  for (const [field, maxLength] of [['name', 255], ['nameEs', 255], ['sku', 64]]) {
+  for (const [field, maxLength] of [
+    ['name', 255],
+    ['nameEs', 255],
+    ['sku', 64],
+  ]) {
     const result = requiredText(field, maxLength);
     if (result.error) return { error: result.error };
     product[field] = result.value;
@@ -248,8 +267,11 @@ const parseProductInput = (body) => {
   product.price = price;
 
   if (body.allergenIds !== undefined) {
-    if (!Array.isArray(body.allergenIds) || body.allergenIds.length > 14 ||
-        body.allergenIds.some((id) => !Number.isInteger(id) || id < 1 || id > 32767)) {
+    if (
+      !Array.isArray(body.allergenIds) ||
+      body.allergenIds.length > 14 ||
+      body.allergenIds.some((id) => !Number.isInteger(id) || id < 1 || id > 32767)
+    ) {
       return { error: 'allergenIds must be an array of up to 14 positive integer allergen IDs' };
     }
     product.allergenIds = [...new Set(body.allergenIds)];
@@ -264,5 +286,5 @@ module.exports = {
   parseListQuery,
   buildListQuery,
   parseProductInput,
-  parseImageUrl
+  parseImageUrl,
 };

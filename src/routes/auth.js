@@ -35,7 +35,7 @@ router.post('/register', async (req, res) => {
       id: user.id,
       email: user.email,
       created_at: user.created_at,
-      pendingApproval: true
+      pendingApproval: true,
     });
   } catch (err) {
     console.error('Register error:', err);
@@ -77,13 +77,13 @@ router.post('/login', async (req, res) => {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
     res.status(200).json({
       id: user.id,
       email: user.email,
-      created_at: user.created_at
+      created_at: user.created_at,
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -111,7 +111,7 @@ router.get('/events', authenticateToken, (req, res) => {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
     Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no'
+    'X-Accel-Buffering': 'no',
   });
   res.flushHeaders();
   res.write(': connected\n\n');
@@ -122,7 +122,7 @@ router.get('/events', authenticateToken, (req, res) => {
 router.post('/logout', (req, res) => {
   res.clearCookie('token', {
     httpOnly: true,
-    sameSite: 'lax'
+    sameSite: 'lax',
   });
   res.status(200).json({ message: 'Logged out successfully' });
 });

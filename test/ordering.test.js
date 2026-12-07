@@ -39,36 +39,61 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
     const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
       method,
       headers: {
-        ...(authenticated ? { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}` } : {}),
+        ...(authenticated
+          ? { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}` }
+          : {}),
         'Content-Type': 'application/json',
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: response.status, body: await response.json() };
   };
-  const add = (number, session, overrides = {}) => call('POST', `/ordering/tables/${number}/items`, {
-    staffId: 2, productId: 1, quantity: 1,
-    sessionId: session?.id ?? null, version: session?.version ?? 0, ...overrides,
-  });
-  const pay = (number, session, overrides = {}) => call('POST', `/ordering/tables/${number}/payments`, {
-    staffId: 2, sessionId: session.id, version: session.version,
-    mode: 'full', method: 'card', ...overrides,
-  });
+  const add = (number, session, overrides = {}) =>
+    call('POST', `/ordering/tables/${number}/items`, {
+      staffId: 2,
+      productId: 1,
+      quantity: 1,
+      sessionId: session?.id ?? null,
+      version: session?.version ?? 0,
+      ...overrides,
+    });
+  const pay = (number, session, overrides = {}) =>
+    call('POST', `/ordering/tables/${number}/payments`, {
+      staffId: 2,
+      sessionId: session.id,
+      version: session.version,
+      mode: 'full',
+      method: 'card',
+      ...overrides,
+    });
   const decrease = (number, session, itemId, overrides = {}) =>
     call('POST', `/ordering/tables/${number}/items/${itemId}/decrease`, {
-      staffId: 2, sessionId: session.id, version: session.version, ...overrides,
+      staffId: 2,
+      sessionId: session.id,
+      version: session.version,
+      ...overrides,
     });
 
   assert.equal((await call('GET', '/ordering/sessions', undefined, false)).status, 401);
-  assert.deepEqual((await call('GET', '/ordering/staff')).body.map((user) => user.id), [1, 2]);
-  assert.deepEqual((await call('GET', '/ordering/staff')).body.find((user) => user.id === 2), {
-    id: 2, email: 'staff@example.test', firstName: 'Alex', lastName: 'Rivera', color: '#476b9e',
-  });
+  assert.deepEqual(
+    (await call('GET', '/ordering/staff')).body.map((user) => user.id),
+    [1, 2],
+  );
+  assert.deepEqual(
+    (await call('GET', '/ordering/staff')).body.find((user) => user.id === 2),
+    {
+      id: 2,
+      email: 'staff@example.test',
+      firstName: 'Alex',
+      lastName: 'Rivera',
+      color: '#476b9e',
+    },
+  );
   assert.deepEqual((await call('GET', '/ordering/sessions')).body, []);
   assert.equal((await add(1, null, { staffId: 3 })).status, 400);
   assert.equal((await add(1, null, { quantity: -1 })).status, 400);
   assert.equal((await add(1, null, { productId: 999 })).status, 404);
-  await db.exec("UPDATE products SET archived_at = CURRENT_TIMESTAMP WHERE id = 2");
+  await db.exec('UPDATE products SET archived_at = CURRENT_TIMESTAMP WHERE id = 2');
   assert.equal((await add(1, null, { productId: 2 })).status, 404);
   await db.exec('UPDATE products SET archived_at = NULL WHERE id = 2');
   assert.deepEqual((await call('GET', '/ordering/sessions')).body, []);
@@ -85,31 +110,40 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   assert.equal(result.status, 200);
   assert.deepEqual(result.body.items, []);
   assert.equal(result.body.totalCents, 0);
-  const retained = await db.query('SELECT quantity FROM table_order_items WHERE id = $1', [adjustedItemId]);
+  const retained = await db.query('SELECT quantity FROM table_order_items WHERE id = $1', [
+    adjustedItemId,
+  ]);
   assert.equal(retained.rows[0].quantity, 0);
   const adjustments = await db.query(
     'SELECT staff_id, authenticated_user_id FROM table_order_item_adjustments WHERE item_id = $1 ORDER BY id',
     [adjustedItemId],
   );
   assert.deepEqual(adjustments.rows, [
-    { staff_id: 2, authenticated_user_id: 1 }, { staff_id: 2, authenticated_user_id: 1 },
+    { staff_id: 2, authenticated_user_id: 1 },
+    { staff_id: 2, authenticated_user_id: 1 },
   ]);
   adjusted = result.body;
   assert.equal((await decrease(3, adjusted, adjustedItemId)).status, 400);
   await call('POST', '/ordering/tables/3/close', {
-    staffId: 2, sessionId: adjusted.id, version: adjusted.version,
+    staffId: 2,
+    sessionId: adjusted.id,
+    version: adjusted.version,
   });
 
   adjusted = (await add(3, null, { productId: 2, quantity: 2 })).body;
   const paidItemId = adjusted.items[0].id;
-  adjusted = (await pay(3, adjusted, { mode: 'items', items: [{ itemId: paidItemId, quantity: 1 }] })).body;
+  adjusted = (
+    await pay(3, adjusted, { mode: 'items', items: [{ itemId: paidItemId, quantity: 1 }] })
+  ).body;
   result = await decrease(3, adjusted, paidItemId);
   assert.equal(result.status, 200);
   assert.equal(result.body.balanceCents, 0);
   assert.equal(result.body.items[0].paidQuantity, 1);
   assert.equal((await decrease(3, result.body, paidItemId)).status, 400);
   await call('POST', '/ordering/tables/3/close', {
-    staffId: 2, sessionId: result.body.id, version: result.body.version,
+    staffId: 2,
+    sessionId: result.body.id,
+    version: result.body.version,
   });
 
   adjusted = (await add(3, null, { productId: 2, quantity: 3 })).body;
@@ -121,7 +155,9 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   assert.equal(result.body.equalPartsRemaining, null);
   assert.equal((await decrease(3, result.body, equalItemId)).status, 400);
   await call('POST', '/ordering/tables/3/close', {
-    staffId: 2, sessionId: result.body.id, version: result.body.version,
+    staffId: 2,
+    sessionId: result.body.id,
+    version: result.body.version,
   });
 
   let response = await add(1, null, { quantity: 3 });
@@ -152,8 +188,19 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   assert.equal(session.balanceCents, 751);
   assert.equal(session.state, 'partially_paid');
   assert.equal(session.equalPartsRemaining, 3);
-  assert.equal((await pay(1, { ...session, version: originalVersion }, { mode: 'equal', people: 4 })).status, 409);
-  assert.equal((await pay(1, session, { mode: 'items', items: [{ itemId: session.items[0].id, quantity: 1 }] })).status, 409);
+  assert.equal(
+    (await pay(1, { ...session, version: originalVersion }, { mode: 'equal', people: 4 })).status,
+    409,
+  );
+  assert.equal(
+    (
+      await pay(1, session, {
+        mode: 'items',
+        items: [{ itemId: session.items[0].id, quantity: 1 }],
+      })
+    ).status,
+    409,
+  );
   for (const expected of [251, 250, 250]) {
     response = await pay(1, session, { mode: 'equal' });
     assert.equal(response.status, 201);
@@ -190,13 +237,37 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   session = response.body;
   assert.equal(response.status, 201);
   assert.equal((await call('PUT', '/tables', { count: 1, expectedCount: 2 })).status, 409);
-  assert.deepEqual((await call('GET', '/tables')).body.map((table) => table.number), [2, 3]);
-  assert.equal((await pay(2, session, { staffId: 1, mode: 'items', items: [
-    { itemId: session.items[0].id, quantity: 1 }, { itemId: session.items[0].id, quantity: 1 },
-  ] })).status, 400);
-  assert.equal((await pay(2, session, { staffId: 1, mode: 'items', items: [{ itemId: session.items[0].id, quantity: 4 }] })).status, 400);
+  assert.deepEqual(
+    (await call('GET', '/tables')).body.map((table) => table.number),
+    [2, 3],
+  );
+  assert.equal(
+    (
+      await pay(2, session, {
+        staffId: 1,
+        mode: 'items',
+        items: [
+          { itemId: session.items[0].id, quantity: 1 },
+          { itemId: session.items[0].id, quantity: 1 },
+        ],
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await pay(2, session, {
+        staffId: 1,
+        mode: 'items',
+        items: [{ itemId: session.items[0].id, quantity: 4 }],
+      })
+    ).status,
+    400,
+  );
   response = await pay(2, session, {
-    staffId: 1, mode: 'items', items: [{ itemId: session.items[0].id, quantity: 1 }],
+    staffId: 1,
+    mode: 'items',
+    items: [{ itemId: session.items[0].id, quantity: 1 }],
   });
 
   assert.equal(response.status, 201);
@@ -212,10 +283,18 @@ test('table ordering snapshots, staff audit and payment splitting', async (t) =>
   assert.equal(response.status, 201);
   assert.equal(response.body.state, 'closed');
   assert.equal(response.body.payments.at(-1).amountCents, 300);
-  assert.equal((await call('POST', '/ordering/tables/2/payments', {
-    staffId: 1, sessionId: response.body.id, version: response.body.version,
-    mode: 'full', method: 'invalid',
-  })).status, 400);
+  assert.equal(
+    (
+      await call('POST', '/ordering/tables/2/payments', {
+        staffId: 1,
+        sessionId: response.body.id,
+        version: response.body.version,
+        mode: 'full',
+        method: 'invalid',
+      })
+    ).status,
+    400,
+  );
 
   // Adding a new round keeps old payments but requires a fresh equal-split plan.
   session = (await add(2, null, { staffId: 1, productId: 2, quantity: 3 })).body;
@@ -257,6 +336,9 @@ test('order item adjustment migration preserves existing lines and is repeatable
   const migration = await readFile(join(__dirname, '../sql/ordering-item-adjustments.sql'), 'utf8');
   await db.exec(migration);
   await db.exec(migration);
-  assert.equal((await db.query('SELECT quantity FROM table_order_items WHERE id = 1')).rows[0].quantity, 2);
+  assert.equal(
+    (await db.query('SELECT quantity FROM table_order_items WHERE id = 1')).rows[0].quantity,
+    2,
+  );
   await db.exec('UPDATE table_order_items SET quantity = 0 WHERE id = 1');
 });

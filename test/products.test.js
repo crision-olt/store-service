@@ -12,7 +12,14 @@ test('edits products through the API and leaves rejected updates unchanged', asy
   process.env.CATALOG_IMAGE_PUBLIC_URL = 'https://service.example.test';
   const db = new PGlite();
   t.after(() => db.close());
-  for (const file of ['init.sql', 'products.sql', 'catalog-image-uploads.sql', 'allergens.sql', 'product-allergens.sql', 'product-allergens.sql']) {
+  for (const file of [
+    'init.sql',
+    'products.sql',
+    'catalog-image-uploads.sql',
+    'allergens.sql',
+    'product-allergens.sql',
+    'product-allergens.sql',
+  ]) {
     await db.exec(await readFile(join(__dirname, '../sql', file), 'utf8'));
   }
   await db.exec(`
@@ -23,13 +30,18 @@ test('edits products through the API and leaves rejected updates unchanged', asy
   `);
   const databasePath = require.resolve('../src/config/database');
   require.cache[databasePath] = {
-    id: databasePath, filename: databasePath, loaded: true,
+    id: databasePath,
+    filename: databasePath,
+    loaded: true,
     exports: {
-      query: (sql, params) => typeof sql === 'string' ? db.query(sql, params) : db.query(sql.text, sql.values),
-      connect: async () => ({ query: db.query.bind(db), release() {} })
-    }
+      query: (sql, params) =>
+        typeof sql === 'string' ? db.query(sql, params) : db.query(sql.text, sql.values),
+      connect: async () => ({ query: db.query.bind(db), release() {} }),
+    },
   };
-  t.after(() => { delete require.cache[databasePath]; });
+  t.after(() => {
+    delete require.cache[databasePath];
+  });
 
   const app = express();
   app.use(express.json(), cookieParser());
@@ -43,15 +55,25 @@ test('edits products through the API and leaves rejected updates unchanged', asy
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(authenticated ? { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}` } : {})
+        ...(authenticated
+          ? { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}` }
+          : {}),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return { status: response.status, body: response.status === 204 ? null : await response.json() };
+    return {
+      status: response.status,
+      body: response.status === 204 ? null : await response.json(),
+    };
   };
   const original = {
-    name: 'Mug', nameEs: 'Taza', sku: 'MUG-1', description: 'Original', categoryId: 1,
-    subcategoryId: 1, price: 9.99
+    name: 'Mug',
+    nameEs: 'Taza',
+    sku: 'MUG-1',
+    description: 'Original',
+    categoryId: 1,
+    subcategoryId: 1,
+    price: 9.99,
   };
   const created = await call('POST', '', original);
   assert.equal(created.status, 201);
@@ -61,41 +83,86 @@ test('edits products through the API and leaves rejected updates unchanged', asy
   assert.equal(withImage.status, 201);
   assert.equal(withImage.body.imageUrl, image);
   const imagePath = `/${withImage.body.id}`;
-  assert.equal((await call('PUT', imagePath, { ...original, sku: 'IMAGE-1' })).body.imageUrl, image);
+  assert.equal(
+    (await call('PUT', imagePath, { ...original, sku: 'IMAGE-1' })).body.imageUrl,
+    image,
+  );
   assert.equal((await call('GET', '?search=IMAGE-1')).body.data[0].imageUrl, image);
   for (const invalid of ['javascript:alert(1)', 'https://user:password@example.test/a.png', 42]) {
-    assert.equal((await call('PUT', imagePath, { ...original, sku: 'IMAGE-1', imageUrl: invalid })).status, 400);
+    assert.equal(
+      (await call('PUT', imagePath, { ...original, sku: 'IMAGE-1', imageUrl: invalid })).status,
+      400,
+    );
     assert.equal((await call('GET', imagePath)).body.imageUrl, image);
   }
-  assert.equal((await call('PUT', imagePath, { ...original, sku: 'IMAGE-1', imageUrl: '' })).body.imageUrl, null);
+  assert.equal(
+    (await call('PUT', imagePath, { ...original, sku: 'IMAGE-1', imageUrl: '' })).body.imageUrl,
+    null,
+  );
   assert.equal((await call('POST', `${imagePath}/archive`)).status, 204);
   assert.equal(Object.hasOwn(created.body, 'stock'), false);
   const other = await call('POST', '', { ...original, name: 'Plate', sku: 'PLATE-1' });
   assert.equal(other.status, 201);
   const id = created.body.id;
   assert.deepEqual(other.body.allergenIds, []);
-  const allergenic = await call('POST', '', { ...original, sku: 'ALLERGEN-1', allergenIds: [7, 3, 7] });
+  const allergenic = await call('POST', '', {
+    ...original,
+    sku: 'ALLERGEN-1',
+    allergenIds: [7, 3, 7],
+  });
   assert.equal(allergenic.status, 201);
   assert.deepEqual(allergenic.body.allergenIds, [3, 7]);
   const allergenicPath = `/${allergenic.body.id}`;
-  assert.equal((await call('PUT', allergenicPath, {
-    ...original, name: 'Must not be saved', sku: 'ALLERGEN-1', allergenIds: [99]
-  })).status, 400);
+  assert.equal(
+    (
+      await call('PUT', allergenicPath, {
+        ...original,
+        name: 'Must not be saved',
+        sku: 'ALLERGEN-1',
+        allergenIds: [99],
+      })
+    ).status,
+    400,
+  );
   assert.deepEqual((await call('GET', allergenicPath)).body, allergenic.body);
   assert.deepEqual((await call('GET', '?search=ALLERGEN-1')).body.data, [allergenic.body]);
-  assert.deepEqual((await call('PUT', allergenicPath, { ...original, sku: 'ALLERGEN-1' })).body.allergenIds, [3, 7]);
-  assert.deepEqual((await call('PUT', allergenicPath, { ...original, sku: 'ALLERGEN-1', allergenIds: [5] })).body.allergenIds, [5]);
-  assert.deepEqual((await call('PUT', allergenicPath, { ...original, sku: 'ALLERGEN-1', allergenIds: [] })).body.allergenIds, []);
+  assert.deepEqual(
+    (await call('PUT', allergenicPath, { ...original, sku: 'ALLERGEN-1' })).body.allergenIds,
+    [3, 7],
+  );
+  assert.deepEqual(
+    (await call('PUT', allergenicPath, { ...original, sku: 'ALLERGEN-1', allergenIds: [5] })).body
+      .allergenIds,
+    [5],
+  );
+  assert.deepEqual(
+    (await call('PUT', allergenicPath, { ...original, sku: 'ALLERGEN-1', allergenIds: [] })).body
+      .allergenIds,
+    [],
+  );
   assert.equal((await call('POST', `${allergenicPath}/archive`)).status, 204);
   const input = {
-    name: ' New pen ', nameEs: ' Pluma nueva ', sku: ' PEN-1 ', description: ' Updated ', categoryId: 2,
-    subcategoryId: 2, price: 0
+    name: ' New pen ',
+    nameEs: ' Pluma nueva ',
+    sku: ' PEN-1 ',
+    description: ' Updated ',
+    categoryId: 2,
+    subcategoryId: 2,
+    price: 0,
   };
   let response = await call('PUT', `/${id}`, input);
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, {
-    ...created.body, ...input, name: 'New pen', nameEs: 'Pluma nueva', sku: 'PEN-1', description: 'Updated',
-    categoryName: 'Office', categoryNameEs: 'Oficina', subcategoryName: 'Pens', subcategoryNameEs: 'Plumas'
+    ...created.body,
+    ...input,
+    name: 'New pen',
+    nameEs: 'Pluma nueva',
+    sku: 'PEN-1',
+    description: 'Updated',
+    categoryName: 'Office',
+    categoryNameEs: 'Oficina',
+    subcategoryName: 'Pens',
+    subcategoryNameEs: 'Plumas',
   });
   assert.deepEqual((await call('GET', `/${id}`)).body, response.body);
   assert.deepEqual((await call('GET', `/${other.body.id}`)).body, other.body);
@@ -112,7 +179,7 @@ test('edits products through the API and leaves rejected updates unchanged', asy
     ['/0', input, 400],
     ['/abc', input, 400],
     ['/2147483648', input, 400],
-    ['/999', input, 404]
+    ['/999', input, 404],
   ]) {
     response = await call('PUT', path, body);
     assert.equal(response.status, status, `PUT ${path}: ${JSON.stringify(body)}`);
@@ -133,46 +200,52 @@ test('edits products through the API and leaves rejected updates unchanged', asy
   assert.equal(list.status, 200);
   assert.deepEqual(list.body.data, [response.body]);
 
-  await t.test('archives products without deleting their data and rejects invalid requests without changes', async () => {
-    const beforeArchive = await snapshot();
-    const visibleProduct = (await call('GET', `/${id}`)).body;
-    for (const [path, status, authenticated] of [
-      ['/0/archive', 400, true],
-      ['/abc/archive', 400, true],
-      ['/2147483648/archive', 400, true],
-      ['/999/archive', 404, true],
-      [`/${id}/archive`, 401, false]
-    ]) {
-      const rejected = await call('POST', path, undefined, authenticated);
-      assert.equal(rejected.status, status);
-      assert.equal(typeof rejected.body.error, 'string');
-      assert.deepEqual(await snapshot(), beforeArchive);
-    }
+  await t.test(
+    'archives products without deleting their data and rejects invalid requests without changes',
+    async () => {
+      const beforeArchive = await snapshot();
+      const visibleProduct = (await call('GET', `/${id}`)).body;
+      for (const [path, status, authenticated] of [
+        ['/0/archive', 400, true],
+        ['/abc/archive', 400, true],
+        ['/2147483648/archive', 400, true],
+        ['/999/archive', 404, true],
+        [`/${id}/archive`, 401, false],
+      ]) {
+        const rejected = await call('POST', path, undefined, authenticated);
+        assert.equal(rejected.status, status);
+        assert.equal(typeof rejected.body.error, 'string');
+        assert.deepEqual(await snapshot(), beforeArchive);
+      }
 
-    const archived = await call('POST', `/${id}/archive`);
-    assert.deepEqual(archived, { status: 204, body: null });
-    const afterArchive = await snapshot();
-    const archivedRow = afterArchive.rows.find((row) => row.id === id);
-    assert.ok(archivedRow.archived_at);
-    assert.deepEqual(afterArchive.rows, beforeArchive.rows.map((row) =>
-      row.id === id ? { ...row, archived_at: archivedRow.archived_at } : row
-    ));
-    assert.equal((await call('GET', `/${id}`)).status, 404);
-    assert.equal((await call('PUT', `/${id}`, original)).status, 404);
-    assert.equal((await call('POST', `/${id}/archive`)).status, 204);
-    assert.deepEqual(await snapshot(), afterArchive);
-    const remaining = await call('GET', '');
-    assert.equal(remaining.body.total, 1);
-    assert.deepEqual(remaining.body.data, [other.body]);
-    for (const query of ['?search=pen', '?category=2', '?subcategory=2', '?maxPrice=0']) {
-      const filtered = await call('GET', query);
-      assert.equal(filtered.status, 200);
-      assert.equal(filtered.body.total, 0);
-      assert.deepEqual(filtered.body.data, []);
-    }
+      const archived = await call('POST', `/${id}/archive`);
+      assert.deepEqual(archived, { status: 204, body: null });
+      const afterArchive = await snapshot();
+      const archivedRow = afterArchive.rows.find((row) => row.id === id);
+      assert.ok(archivedRow.archived_at);
+      assert.deepEqual(
+        afterArchive.rows,
+        beforeArchive.rows.map((row) =>
+          row.id === id ? { ...row, archived_at: archivedRow.archived_at } : row,
+        ),
+      );
+      assert.equal((await call('GET', `/${id}`)).status, 404);
+      assert.equal((await call('PUT', `/${id}`, original)).status, 404);
+      assert.equal((await call('POST', `/${id}/archive`)).status, 204);
+      assert.deepEqual(await snapshot(), afterArchive);
+      const remaining = await call('GET', '');
+      assert.equal(remaining.body.total, 1);
+      assert.deepEqual(remaining.body.data, [other.body]);
+      for (const query of ['?search=pen', '?category=2', '?subcategory=2', '?maxPrice=0']) {
+        const filtered = await call('GET', query);
+        assert.equal(filtered.status, 200);
+        assert.equal(filtered.body.total, 0);
+        assert.deepEqual(filtered.body.data, []);
+      }
 
-    await db.query('UPDATE products SET archived_at = NULL WHERE id = $1', [id]);
-    assert.deepEqual((await call('GET', `/${id}`)).body, visibleProduct);
-    assert.equal((await call('GET', '')).body.total, 2);
-  });
+      await db.query('UPDATE products SET archived_at = NULL WHERE id = $1', [id]);
+      assert.deepEqual((await call('GET', `/${id}`)).body, visibleProduct);
+      assert.equal((await call('GET', '')).body.total, 2);
+    },
+  );
 });

@@ -28,10 +28,25 @@ test('authenticated clients can read the fourteen seeded EU allergen categories'
   const response = await fetch(url, { headers });
   assert.equal(response.status, 200);
   const rows = await response.json();
-  assert.deepEqual(rows.map(({ code }) => code), [
-    'gluten', 'crustaceans', 'eggs', 'fish', 'peanuts', 'soybeans', 'milk',
-    'nuts', 'celery', 'mustard', 'sesame', 'sulphites', 'lupin', 'molluscs',
-  ]);
+  assert.deepEqual(
+    rows.map(({ code }) => code),
+    [
+      'gluten',
+      'crustaceans',
+      'eggs',
+      'fish',
+      'peanuts',
+      'soybeans',
+      'milk',
+      'nuts',
+      'celery',
+      'mustard',
+      'sesame',
+      'sulphites',
+      'lupin',
+      'molluscs',
+    ],
+  );
   assert.equal(rows[0].name, 'Cereals containing gluten');
   assert.equal(rows[0].nameEs, 'Cereales que contienen gluten');
   assert.equal((await fetch(url, { method: 'POST', headers })).status, 404);

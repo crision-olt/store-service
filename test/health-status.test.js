@@ -26,7 +26,9 @@ test('public health status reports dependency failures without exposing errors',
   assert.deepEqual(await status(), { service: 'up', database: 'up', redis: 'up' });
   assert.equal(query.mock.callCount(), 1);
   now += 5000;
-  query.mock.mockImplementation(async () => { throw new Error('private database details'); });
+  query.mock.mockImplementation(async () => {
+    throw new Error('private database details');
+  });
   redis.mock.mockImplementation(async () => 'not-configured');
   assert.deepEqual(await status(), { service: 'up', database: 'down', redis: 'not-configured' });
   assert.equal(log.mock.callCount(), 1);

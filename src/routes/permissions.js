@@ -31,7 +31,8 @@ router.get('/', async (req, res) => {
 const handleError = (res, err, label, duplicate) => {
   if (err instanceof AccessError) return res.status(err.status).json({ error: err.message });
   if (err.code === '23505') return res.status(409).json({ error: duplicate });
-  if (err.code === '23503') return res.status(409).json({ error: 'Permission is assigned to a role' });
+  if (err.code === '23503')
+    return res.status(409).json({ error: 'Permission is assigned to a role' });
   console.error(`${label} error:`, err);
   res.status(500).json({ error: `Failed to ${label.toLowerCase()}` });
 };

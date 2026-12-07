@@ -5,10 +5,12 @@ const bodyParser = require('body-parser');
 
 const app = express();
 
-app.use(cors({
-  origin: [process.env.AUTH_FRONTEND_URL],
-  credentials: true
-}));
+app.use(
+  cors({
+    origin: [process.env.AUTH_FRONTEND_URL],
+    credentials: true,
+  }),
+);
 app.use(cookieParser());
 // This route parses JSON incrementally instead of buffering it with body-parser.
 app.use('/exports', require('./routes/exports'));

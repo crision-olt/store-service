@@ -17,7 +17,11 @@ function createSessionEvents({
 
   function deliver(event) {
     if (event.type === 'ordering-changed') localSessions.broadcast('ordering-changed');
-    else if (event.type === 'user-blocked' && Number.isSafeInteger(event.userId) && event.userId > 0) {
+    else if (
+      event.type === 'user-blocked' &&
+      Number.isSafeInteger(event.userId) &&
+      event.userId > 0
+    ) {
       localSessions.closeUser(event.userId);
     } else {
       logger.error('Invalid Redis session event:', event);
@@ -31,7 +35,8 @@ function createSessionEvents({
       logger.error('Redis is unavailable; session event was delivered locally only:', event.type);
       return;
     }
-    publisher.publish(CHANNEL, JSON.stringify({ ...event, origin: instanceId }))
+    publisher
+      .publish(CHANNEL, JSON.stringify({ ...event, origin: instanceId }))
       .catch((error) => logger.error('Failed to publish Redis session event:', error));
   }
 
@@ -94,14 +99,19 @@ function createSessionEvents({
       }, 2000);
       healthResponses.set(token, () => finish('up'));
       healthPublishPending = true;
-      publisher.publish(CHANNEL, JSON.stringify({ type: 'health-check', origin: instanceId, token }))
-        .then(() => { healthPublishPending = false; })
+      publisher
+        .publish(CHANNEL, JSON.stringify({ type: 'health-check', origin: instanceId, token }))
+        .then(() => {
+          healthPublishPending = false;
+        })
         .catch((error) => {
           healthPublishPending = false;
           logger.error('Redis Pub/Sub health check failed:', error);
           finish('down');
         });
-    }).finally(() => { healthProbe = undefined; });
+    }).finally(() => {
+      healthProbe = undefined;
+    });
     return healthProbe;
   }
 

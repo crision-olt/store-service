@@ -56,7 +56,9 @@ test('database health retries after connection and query stalls', { timeout: 100
   assert.equal(connections, 4);
   answerQueries = true;
   now += 5000;
-  const idleError = new Promise((resolve) => { onIdleError = resolve; });
+  const idleError = new Promise((resolve) => {
+    onIdleError = resolve;
+  });
   assert.equal((await (await fetch(url)).json()).database, 'up');
   assert.equal(connections, 5);
   await idleError;

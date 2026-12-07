@@ -4,8 +4,9 @@ const { withAccessTransaction } = require('../utils/transaction');
 
 const PROTECTED_ROLES = new Set(['user', 'admin']);
 
-const selectRoles = (client, id) => client.query(
-  `SELECT r.id, r.name,
+const selectRoles = (client, id) =>
+  client.query(
+    `SELECT r.id, r.name,
     COALESCE(json_agg(json_build_object('id', p.id, 'name', p.name) ORDER BY p.name, p.id)
       FILTER (WHERE p.id IS NOT NULL), '[]'::json) AS permissions
   FROM roles r
@@ -14,8 +15,8 @@ const selectRoles = (client, id) => client.query(
   WHERE $1::integer IS NULL OR r.id = $1
   GROUP BY r.id
   ORDER BY r.name, r.id`,
-  [id ?? null]
-);
+    [id ?? null],
+  );
 
 const findLockedRole = async (client, id) => {
   const result = await client.query('SELECT name FROM roles WHERE id = $1', [id]);
@@ -40,7 +41,7 @@ class Role {
           FROM links JOIN permissions p ON p.id = links.permission_id
         ), '[]'::json) AS permissions
       FROM new_role`,
-      [name, permissionIds]
+      [name, permissionIds],
     );
     return result.rows[0];
   }
@@ -61,7 +62,7 @@ class Role {
       await client.query(
         `INSERT INTO role_permissions (role_id, permission_id)
          SELECT $1, requested.id FROM unnest($2::integer[]) AS requested(id)`,
-        [id, permissionIds]
+        [id, permissionIds],
       );
       return (await selectRoles(client, id)).rows[0];
     });
@@ -70,7 +71,8 @@ class Role {
   static async remove(id) {
     return withAccessTransaction(async (client) => {
       const role = await findLockedRole(client, id);
-      if (PROTECTED_ROLES.has(role.name)) throw new AccessError(409, `The ${role.name} role cannot be deleted`);
+      if (PROTECTED_ROLES.has(role.name))
+        throw new AccessError(409, `The ${role.name} role cannot be deleted`);
       await client.query('DELETE FROM role_permissions WHERE role_id = $1', [id]);
       await client.query('DELETE FROM roles WHERE id = $1', [id]);
     });

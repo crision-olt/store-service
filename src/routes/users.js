@@ -25,7 +25,9 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const { email, roleId, password, error, ...profile } = parseUserInput(req.body, { passwordRequired: true });
+  const { email, roleId, password, error, ...profile } = parseUserInput(req.body, {
+    passwordRequired: true,
+  });
   if (error) return res.status(400).json({ error });
   try {
     res.status(201).json(await User.createWithRole(email, password, roleId, profile));
@@ -37,7 +39,9 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
-  const { email, roleId, password, error, ...profile } = parseUserInput(req.body, { passwordRequired: false });
+  const { email, roleId, password, error, ...profile } = parseUserInput(req.body, {
+    passwordRequired: false,
+  });
   if (error) return res.status(400).json({ error });
   try {
     res.status(200).json(await User.update(id, { email, roleId, password, ...profile }));
@@ -49,7 +53,8 @@ router.put('/:id', async (req, res) => {
 router.put('/:id/block', async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'id must be a positive integer' });
-  if (id === req.userId) return res.status(409).json({ error: 'You cannot block your own account' });
+  if (id === req.userId)
+    return res.status(409).json({ error: 'You cannot block your own account' });
   try {
     const user = await User.setBlocked(id, true);
     sessionEvents.userBlocked(id);

@@ -27,12 +27,15 @@ test('list query combines every filter with parameterized values', () => {
     sortBy: 'price',
     sortOrder: 'asc',
     page: '3',
-    pageSize: '25'
+    pageSize: '25',
   });
-  assert.match(rows.text, /WHERE archived_at IS NULL AND \(name ILIKE \$1 OR name_es ILIKE \$1 OR sku ILIKE \$1 OR description ILIKE \$1\)/);
   assert.match(
     rows.text,
-    /category_id = \$2 AND subcategory_id = \$3 AND price >= \$4 AND price <= \$5/
+    /WHERE archived_at IS NULL AND \(name ILIKE \$1 OR name_es ILIKE \$1 OR sku ILIKE \$1 OR description ILIKE \$1\)/,
+  );
+  assert.match(
+    rows.text,
+    /category_id = \$2 AND subcategory_id = \$3 AND price >= \$4 AND price <= \$5/,
   );
   assert.match(rows.text, /ORDER BY price ASC, id ASC LIMIT \$6 OFFSET \$7$/);
   assert.deepEqual(rows.values, ['%50\\%\\_off%', 1, 2, 5, 20.5, 25, 50]);
@@ -42,7 +45,7 @@ test('list query combines every filter with parameterized values', () => {
 test('list query supports multiple category and subcategory IDs', () => {
   const { rows, count } = build({
     category: ['1', '3'],
-    subcategory: ['2', '4']
+    subcategory: ['2', '4'],
   });
   assert.match(rows.text, /category_id IN \(\$1, \$2\) AND subcategory_id IN \(\$3, \$4\)/);
   assert.deepEqual(rows.values, [1, 3, 2, 4, 10, 0]);
@@ -63,7 +66,7 @@ test('list query rejects invalid input', () => {
     { search: { $ne: 'x' } },
     { category: 'Books' },
     { category: ['1', 'Books'] },
-    { subcategory: '0' }
+    { subcategory: '0' },
   ]) {
     assert.ok(parseListQuery(query).error, JSON.stringify(query));
   }
@@ -75,7 +78,7 @@ test('product input is trimmed and defaults optional fields to null', () => {
     nameEs: '  Taza ',
     sku: 'MUG-1',
     categoryId: 1,
-    price: 9.99
+    price: 9.99,
   });
   assert.equal(error, undefined);
   assert.deepEqual(product, {
@@ -85,7 +88,7 @@ test('product input is trimmed and defaults optional fields to null', () => {
     categoryId: 1,
     subcategoryId: null,
     description: null,
-    price: 9.99
+    price: 9.99,
   });
 });
 
@@ -108,7 +111,7 @@ test('product input rejects invalid payloads', () => {
     { price: '9.99' },
     { price: -1 },
     { price: 1.005 },
-    { description: 42 }
+    { description: 42 },
   ]) {
     assert.ok(parseProductInput({ ...valid, ...override }).error, JSON.stringify(override));
   }

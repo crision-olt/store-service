@@ -2,7 +2,7 @@ const { Pool } = require('pg');
 require('dotenv').config();
 
 const pool = new Pool({
-  connectionString: process.env.STORE_DB_CONNECTION
+  connectionString: process.env.STORE_DB_CONNECTION,
 });
 
 pool.on('error', (err) => {

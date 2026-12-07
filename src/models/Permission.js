@@ -3,7 +3,10 @@ const { AccessError } = require('../utils/access-error');
 
 class Permission {
   static async create(name) {
-    const result = await pool.query('INSERT INTO permissions (name) VALUES ($1) RETURNING id, name', [name]);
+    const result = await pool.query(
+      'INSERT INTO permissions (name) VALUES ($1) RETURNING id, name',
+      [name],
+    );
     return result.rows[0];
   }
 
@@ -13,7 +16,10 @@ class Permission {
   }
 
   static async update(id, name) {
-    const result = await pool.query('UPDATE permissions SET name = $2 WHERE id = $1 RETURNING id, name', [id, name]);
+    const result = await pool.query(
+      'UPDATE permissions SET name = $2 WHERE id = $1 RETURNING id, name',
+      [id, name],
+    );
     if (!result.rows[0]) throw new AccessError(404, 'Permission not found');
     return result.rows[0];
   }

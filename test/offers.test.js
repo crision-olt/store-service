@@ -31,20 +31,41 @@ test('creates and edits fixed bundles without partially saving an invalid select
   const call = async (method, path = '', body) => {
     const response = await fetch(url + path, {
       method,
-      headers: { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`, 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body)
+      headers: {
+        Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`,
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: response.status, body: await response.json() };
   };
   assert.equal((await fetch(url)).status, 401);
-  const menu = { name: 'Lunch menu', nameEs: 'Menú del día', kind: 'menu', amount: 12.5, productIds: [1, 2] };
+  const menu = {
+    name: 'Lunch menu',
+    nameEs: 'Menú del día',
+    kind: 'menu',
+    amount: 12.5,
+    productIds: [1, 2],
+  };
   const created = await call('POST', '', menu);
   assert.deepEqual(created, { status: 201, body: { id: 1, ...menu } });
   const { nameEs: _nameEs, ...englishOnly } = menu;
   assert.equal((await call('POST', '', englishOnly)).status, 400);
   assert.deepEqual((await call('GET')).body, [created.body]);
-  const promo = { ...menu, name: 'Lunch deal', nameEs: 'Oferta de almuerzo', kind: 'promotion', amount: 10 };
-  for (const override of [{ productIds: [1, 3] }, { productIds: [1, 99] }, { productIds: [1, 1] }, { amount: 101 }, { amount: 1.005 }]) {
+  const promo = {
+    ...menu,
+    name: 'Lunch deal',
+    nameEs: 'Oferta de almuerzo',
+    kind: 'promotion',
+    amount: 10,
+  };
+  for (const override of [
+    { productIds: [1, 3] },
+    { productIds: [1, 99] },
+    { productIds: [1, 1] },
+    { amount: 101 },
+    { amount: 1.005 },
+  ]) {
     assert.equal((await call('PUT', '/1', { ...promo, ...override })).status, 400);
     assert.deepEqual((await call('GET')).body, [created.body]);
   }
@@ -60,12 +81,19 @@ test('creates and edits fixed bundles without partially saving an invalid select
   const createdThreshold = await call('POST', '', threshold);
   assert.deepEqual(createdThreshold, { status: 201, body: { id: 2, ...threshold } });
   for (const fields of [
-    { minimumDistinctProducts: 7 }, { minimumDistinctProducts: 0 },
-    { minimumDistinctProducts: 4.5 }, { kind: 'menu' }, { productIds: [4, 5, 6] },
+    { minimumDistinctProducts: 7 },
+    { minimumDistinctProducts: 0 },
+    { minimumDistinctProducts: 4.5 },
+    { kind: 'menu' },
+    { productIds: [4, 5, 6] },
   ]) {
     assert.equal((await call('PUT', '/2', { ...threshold, ...fields })).status, 400);
     assert.deepEqual((await call('GET')).body, [createdThreshold.body, updated.body]);
   }
-  const fixedAgain = await call('PUT', '/2', { ...promo, productIds: [4, 5, 6, 7, 8, 9], minimumDistinctProducts: null });
+  const fixedAgain = await call('PUT', '/2', {
+    ...promo,
+    productIds: [4, 5, 6, 7, 8, 9],
+    minimumDistinctProducts: null,
+  });
   assert.deepEqual(fixedAgain.body, { id: 2, ...promo, productIds: [4, 5, 6, 7, 8, 9] });
 });

@@ -27,7 +27,10 @@ test('creates invoice-wide discounts and persists their eligible roles', async (
   const call = async (method, path = '', body) => {
     const response = await fetch(url + path, {
       method,
-      headers: { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`, 'Content-Type': 'application/json' },
+      headers: {
+        Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`,
+        'Content-Type': 'application/json',
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const responseBody = response.headers.get('content-type')?.includes('application/json')
@@ -36,24 +39,35 @@ test('creates invoice-wide discounts and persists their eligible roles', async (
     return { status: response.status, body: responseBody };
   };
   const percentage = {
-    name: 'Loyalty discount', nameEs: 'Descuento de fidelidad',
-    kind: 'percentage', amount: 10, roleIds: [2],
+    name: 'Loyalty discount',
+    nameEs: 'Descuento de fidelidad',
+    kind: 'percentage',
+    amount: 10,
+    roleIds: [2],
   };
   const created = await call('POST', '', percentage);
   assert.deepEqual(created, { status: 201, body: { id: 1, ...percentage } });
   assert.deepEqual((await call('GET')).body, [created.body]);
 
   for (const override of [
-    { roleIds: [] }, { roleIds: [999] }, { roleIds: [2, 2] },
-    { amount: 100.01 }, { amount: 1.005 }, { kind: 'unknown' },
+    { roleIds: [] },
+    { roleIds: [999] },
+    { roleIds: [2, 2] },
+    { amount: 100.01 },
+    { amount: 1.005 },
+    { kind: 'unknown' },
   ]) {
     assert.equal((await call('PUT', '/1', { ...percentage, ...override })).status, 400);
     assert.deepEqual((await call('GET')).body, [created.body]);
   }
 
   const fixed = {
-    ...percentage, name: 'Invoice credit', nameEs: 'Crédito en factura',
-    kind: 'fixed_amount', amount: 5, roleIds: [1, 2],
+    ...percentage,
+    name: 'Invoice credit',
+    nameEs: 'Crédito en factura',
+    kind: 'fixed_amount',
+    amount: 5,
+    roleIds: [1, 2],
   };
   const updated = await call('PUT', '/1', fixed);
   assert.deepEqual(updated, { status: 200, body: { id: 1, ...fixed } });

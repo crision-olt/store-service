@@ -12,7 +12,9 @@ test('creates and edits zones with exclusive table assignments and outdoor eligi
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(await readFile(join(__dirname, '../sql/tables.sql'), 'utf8'));
-  await db.exec('INSERT INTO restaurant_tables (number, is_outside) VALUES (1, false), (2, true), (3, false)');
+  await db.exec(
+    'INSERT INTO restaurant_tables (number, is_outside) VALUES (1, false), (2, true), (3, false)',
+  );
   const migration = await readFile(join(__dirname, '../sql/zones.sql'), 'utf8');
   await db.exec(migration);
   await db.exec(migration);
@@ -27,7 +29,10 @@ test('creates and edits zones with exclusive table assignments and outdoor eligi
   const call = async (method, path, body) => {
     const response = await fetch(url + path, {
       method,
-      headers: { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`, 'Content-Type': 'application/json' },
+      headers: {
+        Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`,
+        'Content-Type': 'application/json',
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: response.status, body: await response.json() };
@@ -47,26 +52,57 @@ test('creates and edits zones with exclusive table assignments and outdoor eligi
   assert.equal((await call('PUT', mixedPath, { ...mixed, hasOutside: false })).status, 400);
   assert.deepEqual((await call('GET', '/zones')).body, [created.body, second.body]);
 
-  const updated = { id: second.body.id, name: 'Gallery', hasOutside: false, tableNumbers: [3], isBase: true };
+  const updated = {
+    id: second.body.id,
+    name: 'Gallery',
+    hasOutside: false,
+    tableNumbers: [3],
+    isBase: true,
+  };
   assert.deepEqual(await call('PUT', mixedPath, updated), { status: 200, body: updated });
   assert.equal((await call('PUT', mixedPath, { ...updated, isBase: 'false' })).status, 400);
-  assert.deepEqual((await call('PUT', mixedPath, { ...mixed, tableNumbers: [3], hasOutside: false })).body, updated);
-  assert.equal((await call('POST', '/zones', { ...mixed, tableNumbers: [3], isBase: true })).status, 409);
+  assert.deepEqual(
+    (await call('PUT', mixedPath, { ...mixed, tableNumbers: [3], hasOutside: false })).body,
+    updated,
+  );
+  assert.equal(
+    (await call('POST', '/zones', { ...mixed, tableNumbers: [3], isBase: true })).status,
+    409,
+  );
   assert.deepEqual((await call('GET', '/zones')).body, [created.body, updated]);
-  const terrace = await call('POST', '/zones', { name: 'Terrace', hasOutside: true, tableNumbers: [2], isBase: true });
+  const terrace = await call('POST', '/zones', {
+    name: 'Terrace',
+    hasOutside: true,
+    tableNumbers: [2],
+    isBase: true,
+  });
   assert.equal(terrace.status, 201);
   assert.equal(terrace.body.isBase, true);
-  await assert.rejects(db.query('UPDATE restaurant_zones SET is_base = true WHERE id = $1', [created.body.id]), { code: '23505' });
+  await assert.rejects(
+    db.query('UPDATE restaurant_zones SET is_base = true WHERE id = $1', [created.body.id]),
+    { code: '23505' },
+  );
   const promoted = await call('PUT', `/zones/${created.body.id}`, { ...indoor, isBase: true });
   assert.deepEqual(promoted.body, { ...created.body, isBase: true });
   const tableSettings = { capacity: 4, isOutside: true, isAccessible: false };
   assert.equal((await call('PUT', '/tables/1', tableSettings)).status, 409);
   assert.deepEqual(await call('PUT', '/tables/1', { ...tableSettings, isOutside: false }), {
-    status: 200, body: { number: 1, ...tableSettings, isOutside: false },
+    status: 200,
+    body: { number: 1, ...tableSettings, isOutside: false },
   });
   assert.equal((await call('PUT', '/tables', { count: 2, expectedCount: 3 })).status, 200);
-  assert.deepEqual((await call('GET', '/zones')).body, [promoted.body, { ...updated, tableNumbers: [], isBase: false }, { ...terrace.body, isBase: false }]);
+  assert.deepEqual((await call('GET', '/zones')).body, [
+    promoted.body,
+    { ...updated, tableNumbers: [], isBase: false },
+    { ...terrace.body, isBase: false },
+  ]);
   await db.exec(migration);
-  assert.deepEqual((await call('PUT', `/zones/${created.body.id}`, { ...indoor, isBase: false })).body, created.body);
-  assert.equal((await call('GET', '/zones')).body.some((zone) => zone.isBase), false);
+  assert.deepEqual(
+    (await call('PUT', `/zones/${created.body.id}`, { ...indoor, isBase: false })).body,
+    created.body,
+  );
+  assert.equal(
+    (await call('GET', '/zones')).body.some((zone) => zone.isBase),
+    false,
+  );
 });

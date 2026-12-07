@@ -46,7 +46,10 @@ test('closing without payment keeps an unpaid invoice, protects versions and rel
   const call = async (path, body) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/ordering${path}`, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`, 'Content-Type': 'application/json' },
+      headers: {
+        Cookie: `token=${jwt.sign({ id: 1 }, process.env.JWT_SECRET)}`,
+        'Content-Type': 'application/json',
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: response.status, body: await response.json() };
@@ -74,11 +77,18 @@ test('closing without payment keeps an unpaid invoice, protects versions and rel
   assert.equal(next.status, 201);
   assert.notEqual(next.body.id, closed.body.id);
   const partial = await call('/tables/1/payments', {
-    ...input, sessionId: next.body.id, version: next.body.version, mode: 'equal', method: 'cash', people: 2,
+    ...input,
+    sessionId: next.body.id,
+    version: next.body.version,
+    mode: 'equal',
+    method: 'cash',
+    people: 2,
   });
   assert.equal(partial.status, 201);
   const partialClose = await call('/tables/1/close', {
-    ...input, sessionId: partial.body.id, version: partial.body.version,
+    ...input,
+    sessionId: partial.body.id,
+    version: partial.body.version,
   });
   assert.equal(partialClose.status, 200);
   assert.equal(partialClose.body.paidAt, null);

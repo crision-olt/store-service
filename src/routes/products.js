@@ -22,9 +22,13 @@ const FOREIGN_KEY_VIOLATION = '23503';
 const isId = (value) => Number.isInteger(value) && value > 0 && value <= 2147483647;
 
 const parseNames = (body) => {
-  if (!body || ['name', 'nameEs'].some((field) =>
-    typeof body[field] !== 'string' || !body[field].trim() || body[field].trim().length > 100
-  )) {
+  if (
+    !body ||
+    ['name', 'nameEs'].some(
+      (field) =>
+        typeof body[field] !== 'string' || !body[field].trim() || body[field].trim().length > 100,
+    )
+  ) {
     return { error: 'name and nameEs must be non-empty strings of at most 100 characters' };
   }
   const image = parseImageUrl(body.imageUrl);
@@ -90,7 +94,8 @@ router.post('/categories', async (req, res) => {
     res.status(201).json(await Product.createCategory(names.name, names.nameEs, names.imageUrl));
   } catch (err) {
     if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
-    if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Category already exists' });
+    if (err.code === UNIQUE_VIOLATION)
+      return res.status(409).json({ error: 'Category already exists' });
     console.error('Create category error:', err);
     res.status(500).json({ error: 'Failed to create category' });
   }
@@ -103,12 +108,18 @@ router.put('/categories/:id', async (req, res) => {
   const names = parseNames(req.body);
   if (names.error) return res.status(400).json({ error: names.error });
   try {
-    const category = await Product.updateCategory(Number(req.params.id), names.name, names.nameEs, names.imageUrl);
+    const category = await Product.updateCategory(
+      Number(req.params.id),
+      names.name,
+      names.nameEs,
+      names.imageUrl,
+    );
     if (!category) return res.status(404).json({ error: 'Category not found' });
     res.status(200).json(category);
   } catch (err) {
     if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
-    if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Category already exists' });
+    if (err.code === UNIQUE_VIOLATION)
+      return res.status(409).json({ error: 'Category already exists' });
     console.error('Update category error:', err);
     res.status(500).json({ error: 'Failed to update category' });
   }
@@ -116,12 +127,17 @@ router.put('/categories/:id', async (req, res) => {
 
 router.get('/subcategories', async (req, res) => {
   const { category } = req.query;
-  if (category !== undefined && (typeof category !== 'string' || !/^[1-9]\d*$/.test(category) || !isId(Number(category)))) {
+  if (
+    category !== undefined &&
+    (typeof category !== 'string' || !/^[1-9]\d*$/.test(category) || !isId(Number(category)))
+  ) {
     return res.status(400).json({ error: 'category must be a positive integer ID' });
   }
 
   try {
-    res.status(200).json(await Product.findSubcategories(category === undefined ? undefined : Number(category)));
+    res
+      .status(200)
+      .json(await Product.findSubcategories(category === undefined ? undefined : Number(category)));
   } catch (err) {
     console.error('List subcategories error:', err);
     res.status(500).json({ error: 'Failed to fetch subcategories' });
@@ -131,13 +147,25 @@ router.get('/subcategories', async (req, res) => {
 router.post('/subcategories', async (req, res) => {
   const names = parseNames(req.body);
   if (names.error) return res.status(400).json({ error: names.error });
-  if (!isId(req.body.categoryId)) return res.status(400).json({ error: 'categoryId must be a positive integer ID' });
+  if (!isId(req.body.categoryId))
+    return res.status(400).json({ error: 'categoryId must be a positive integer ID' });
   try {
-    res.status(201).json(await Product.createSubcategory(names.name, names.nameEs, req.body.categoryId, names.imageUrl));
+    res
+      .status(201)
+      .json(
+        await Product.createSubcategory(
+          names.name,
+          names.nameEs,
+          req.body.categoryId,
+          names.imageUrl,
+        ),
+      );
   } catch (err) {
     if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
-    if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Subcategory already exists in this category' });
-    if (err.code === FOREIGN_KEY_VIOLATION) return res.status(400).json({ error: 'Category does not exist' });
+    if (err.code === UNIQUE_VIOLATION)
+      return res.status(409).json({ error: 'Subcategory already exists in this category' });
+    if (err.code === FOREIGN_KEY_VIOLATION)
+      return res.status(400).json({ error: 'Category does not exist' });
     console.error('Create subcategory error:', err);
     res.status(500).json({ error: 'Failed to create subcategory' });
   }
@@ -150,12 +178,18 @@ router.put('/subcategories/:id', async (req, res) => {
   const names = parseNames(req.body);
   if (names.error) return res.status(400).json({ error: names.error });
   try {
-    const subcategory = await Product.updateSubcategory(Number(req.params.id), names.name, names.nameEs, names.imageUrl);
+    const subcategory = await Product.updateSubcategory(
+      Number(req.params.id),
+      names.name,
+      names.nameEs,
+      names.imageUrl,
+    );
     if (!subcategory) return res.status(404).json({ error: 'Subcategory not found' });
     res.status(200).json(subcategory);
   } catch (err) {
     if (err.code === 'IMAGE_RECLAIMED') return res.status(422).json({ error: err.message });
-    if (err.code === UNIQUE_VIOLATION) return res.status(409).json({ error: 'Subcategory already exists in this category' });
+    if (err.code === UNIQUE_VIOLATION)
+      return res.status(409).json({ error: 'Subcategory already exists in this category' });
     console.error('Update subcategory error:', err);
     res.status(500).json({ error: 'Failed to update subcategory' });
   }
